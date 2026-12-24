@@ -7,7 +7,6 @@ import { harp } from "./harp";
 import { ink } from "./ink";
 import { quicksilver } from "./quicksilver";
 import { veil } from "./veil";
-import { wick } from "./wick";
 
 export type Preset = {
   id: string;
@@ -26,6 +25,5 @@ export const PRESETS: Preset[] = [
   { id: "fathom", name: "Fathom", note: "sunlight bent through the surface onto the seabed", glsl: fathom },
   { id: "quicksilver", name: "Quicksilver", note: "liquid metal standing up into the shape of the note", glsl: quicksilver },
   { id: "corona", name: "Corona", note: "an eclipse, its light streaming out on the wind", glsl: corona },
-  { id: "wick", name: "Wick", note: "one flame, the music rising through it as heat", glsl: wick },
   { id: "boreal", name: "Boreal", note: "curtains of light folding away over a still lake", glsl: boreal },
 ];

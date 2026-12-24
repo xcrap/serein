@@ -61,14 +61,13 @@ final class FeatureStreamTests: XCTestCase {
     func testStrongKicksPullThePulseOntoTheBeat() {
         var tempo = Tempo()
         func hit(_ frame: Int) -> Float { frame % 30 < 2 ? 1 : 0 }  // 120 BPM
-        for frame in 0..<1800 { tempo.push(hit(frame), dt: 1 / 60); tempo.align(hit(frame), dt: 1 / 60) }
+        for frame in 0..<1800 { tempo.push(hit(frame), dt: 1 / 60) }
         // Knock the phase a third of a beat off the hits; the kicks must pull it back.
         tempo.phase = (tempo.phase + 0.33).truncatingRemainder(dividingBy: 1)
         var drifts = [Float]()
         for frame in 1800..<2400 {
             if frame >= 2280 && frame % 30 == 0 { drifts.append(min(tempo.phase, 1 - tempo.phase)) }
             tempo.push(hit(frame), dt: 1 / 60)
-            tempo.align(hit(frame), dt: 1 / 60)
         }
         XCTAssertLessThan(drifts.max() ?? 1, 0.08, "the phase should sit on the hits: \(drifts)")
     }

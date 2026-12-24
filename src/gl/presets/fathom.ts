@@ -197,7 +197,8 @@ vec3 scene(vec2 uv, vec2 st) {
     float sustainHere = specSpread(bandHere);
     float litHere = sustainHere * 0.75 + spec(bandHere) * 0.25;
 
-    float ripple = fbm3(q * 1.55 + vec2(0.0, -t * 0.05));
+    // The sand itself stays put. It is the light that moves.
+    float ripple = fbm3(q * 1.55);
     vec2 lit = q + sun.xz * toSurface;
     float c = net(lit, t, band, focus, punch);
     // Long swells shadow whole stretches of the bed. The pools of light left
@@ -208,13 +209,24 @@ vec3 scene(vec2 uv, vec2 st) {
                             fbm3(lit * 0.26 + vec2(-t * 0.020, t * 0.013)));
     float haze = exp(-tFloor * 0.20);
 
+    // A finer net inside the first. One scale of filament on its own reads as
+    // neon tube; real caustics are webbed.
+    float web = net(lit * 3.4 + 11.0, t * 1.8, band.yzz, focus, 0.0) * exp(-tFloor * 0.10);
+    c = c * (0.74 + 0.36 * web) + web * (0.05 + 0.20 * pool);
+
+    // Ripples in the sand, catching the light on one side. They stop where a
+    // ripple is narrower than a pixel or two.
+    float across = dot(q, vec2(0.31, 0.95)) * 21.0 + ripple * 9.0;
+    float crest = smoothstep(1.1, 0.25, 21.0 * tFloor * tFloor / -floorY / u_resolution.y);
+    float grain = 1.0 + (0.30 * cos(across) + 0.12 * cos(across * 2.0 + 0.9)) * crest;
+
     // Sand: barely there, but there — the floor has to be a floor.
-    col += world(0.09 + ripple * 0.18 + u_centroid * 0.08)
+    col += grain * world(0.09 + ripple * 0.18 + u_centroid * 0.08)
          * (0.014 + ripple * 0.030) * haze * (0.35 + pool * 0.65);
 
     // And the light that reached it. Brighter light is bent further, so the
     // strongest parts of the net sit higher up the ramp than its edges.
-    col += world(0.70 + clamp(c, 0.0, 1.0) * 0.28) * c * haze
+    col += grain * world(0.62 + clamp(c * 0.85, 0.0, 1.0) * 0.36) * c * haze
          * (0.45 + pool * 1.00)
          // A base the quiet passages keep, so the net is always faintly there.
          * (0.10 + litHere * 0.50 + u_level * 0.18 + u_section * 0.10);
@@ -223,6 +235,14 @@ vec3 scene(vec2 uv, vec2 st) {
   // Everything above the bed: open water, brighter toward the surface.
   col += world(0.40 + u_centroid * 0.20) * smoothstep(-0.02, 0.50, rd.y)
        * (0.008 + u_level * 0.035 + u_swell * 0.020);
+
+  // The surface from beneath: the same net, seen where it is made.
+  if (tTop < 40.0) {
+    vec2 above = rd.xz * tTop;
+    float under = net(above, t, band, focus, punch);
+    col += world(0.40 + clamp(under, 0.0, 1.0) * 0.14) * under * exp(-tTop * 0.17)
+         * (0.008 + reach * 0.150);
+  }
 
   // The shafts. Same net, sampled where each step's ray meets the surface —
   // and each step lit by the band its own distance belongs to, so the near
@@ -251,7 +271,9 @@ vec3 scene(vec2 uv, vec2 st) {
   vec2 grid = uv * 38.0 + vec2(t * 0.6, -t * 0.25);
   vec2 id = floor(grid);
   vec2 k = hash22(id + 31.0);
-  float mote = smoothstep(0.12, 0.0, length(fract(grid) - 0.5 - (k - 0.5) * 0.6)) * step(0.86, k.x);
+  // Placed by a hash of the hash: only cells with k.x above the step hold a
+  // mote, so k itself would put every one of them on the same side of its cell.
+  float mote = smoothstep(0.12, 0.0, length(fract(grid) - 0.5 - (fract(k * vec2(41.7, 29.3)) - 0.5) * 0.7)) * step(0.86, k.x);
   float inLight = clamp(dot(shafts, vec3(0.33)) * 6.0, 0.0, 1.0);
   col += world(0.88) * mote * inLight * (0.06 + u_hat * 0.70 + u_section * 0.10);
 

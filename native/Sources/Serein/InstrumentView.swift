@@ -46,7 +46,7 @@ struct InstrumentView: View {
                 }
                 .padding(.horizontal, pad)
                 .padding(.top, max(44, pad))
-                .padding(.bottom, pad)
+                .padding(.bottom, max(20, pad * 0.6))
                 if instrument.opening { opening(width: geometry.size.width).transition(.opacity) }
                 if dropTarget {
                     Color.black.opacity(0.6).allowsHitTesting(false)
@@ -67,6 +67,8 @@ struct InstrumentView: View {
         .onChange(of: audio.source) { _, source in
             if source != .resting { instrument.opening = false }
         }
+        // The sentence that explains a refusal lives with the controls.
+        .onChange(of: audio.denied) { _, denied in if denied { instrument.controls = true } }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.8), value: chromeVisible)
         .animation(reduceMotion ? nil : .easeInOut(duration: 1.2), value: instrument.opening)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: instrument.nowPlaying)
@@ -90,24 +92,26 @@ struct InstrumentView: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 32) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("SEREIN").font(SereinType.ui(14, weight: 600)).tracking(3.64)
-                    .foregroundStyle(SereinType.ink.opacity(0.9))
+                Text("SEREIN").font(SereinType.ui(14, weight: 600)).tracking(3.64).inked(0.94)
                 Rectangle().fill(SereinType.ink.opacity(0.16)).frame(width: 26, height: 1)
-                (Text(effect.name.uppercased()).foregroundColor(SereinType.ink.opacity(0.60))
-                    + Text("  ·  " + effect.note.uppercased()).foregroundColor(SereinType.ink.opacity(0.36)))
-                    .font(SereinType.mono(9)).tracking(1.8).lineLimit(1)
+                // Names are letterspaced capitals; anything that is a sentence
+                // is set as one.
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    Text(effect.name.uppercased()).font(SereinType.mono(10.5, weight: 600)).tracking(1.6).inked(0.86)
+                    Text(effect.note).font(SereinType.ui(12.5)).inked(0.68, sentence: true)
+                }.lineLimit(1)
                     .id(effect.id).transition(.opacity)
                     .animation(.easeInOut(duration: 0.7), value: effect.id)
-            }.shadow(color: .black.opacity(0.9), radius: 12)
+            }
             Spacer(minLength: 0)
-            HStack(spacing: 22) {
+            HStack(spacing: 14) {
                 Button { paletteOpen.toggle() } label: {
-                    HStack(spacing: 9) {
-                        Circle().fill(LinearGradient(colors: ColourWorld.all[instrument.palette].colors,
-                            startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 6, height: 6)
+                    HStack(spacing: 11) {
+                        WorldRamp(world: ColourWorld.all[instrument.palette], seed: instrument.seed).frame(width: 34, height: 3)
                         Text(ColourWorld.all[instrument.palette].name.uppercased())
-                    }.font(SereinType.mono(9)).tracking(1.8)
-                }.buttonStyle(QuietButtonStyle()).help("Colour worlds · C")
+                    }
+                }.buttonStyle(QuietButtonStyle(size: 10.5, reach: 8)).help("Colour worlds · C")
+                    .accessibilityLabel("Colour world").accessibilityValue(ColourWorld.all[instrument.palette].name)
                     .popover(isPresented: $paletteOpen, arrowEdge: .bottom) { palettes }
                 Menu {
                     Button("Recompose") { instrument.recompose() }
@@ -117,49 +121,91 @@ struct InstrumentView: View {
                     Button("Keyboard Shortcuts") { instrument.showHelp = true }
                     Divider()
                     Button("Stop Listening") { Task { await audio.start(.resting) } }
-                } label: { Text("···").font(SereinType.ui(17)).tracking(3).foregroundStyle(SereinType.ink.opacity(0.5)) }
+                } label: { Text("···").font(SereinType.ui(17)).tracking(3).foregroundStyle(SereinType.ink.opacity(0.7)) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .shadow(color: .black, radius: 3).shadow(color: .black, radius: 6)
+                .padding(8).contentShape(Rectangle()).padding(.trailing, -8)
+                .accessibilityLabel("More")
                 .help("Recompose, tune, full screen, and keys")
                 .popover(isPresented: $instrument.showSettings) { settings }
-            }
+            }.padding(.top, -8)
         }
     }
 
     private func controls(width: CGFloat) -> some View {
-        VStack(spacing: 23) {
+        VStack(spacing: 7) {
             // The original presets retain their quiet, typographic navigation.
             // A compact window wraps into two balanced rows instead of cards.
             ViewThatFits(in: .horizontal) {
                 presetRow(Effect.all, gap: 27)
                 presetRow(Effect.all, gap: 15)
-                VStack(spacing: 17) {
+                VStack(spacing: 4) {
                     presetRow(Array(Effect.all.prefix((Effect.all.count + 1) / 2)), gap: 27)
                     presetRow(Array(Effect.all.dropFirst((Effect.all.count + 1) / 2)), gap: 27)
                 }
             }
-            HStack(spacing: 30) {
-                Button {
+            // What it hears, one at a time; then, apart, the Spotify link, which
+            // only names the track. Side by side they read as three sources.
+            HStack(spacing: 0) {
+                sourceButton("System audio", on: audio.source == .system, help: "Hear whatever this Mac is playing · L") {
                     Task { await audio.start(audio.source == .system ? .resting : .system) }
-                } label: {
-                    Text(audio.busy ? "CONNECTING" : "SYSTEM AUDIO")
-                }.buttonStyle(QuietButtonStyle(selected: audio.source == .system))
-                    .help("Listen to Spotify and other apps · L")
-                Button("SPOTIFY") { spotify.toggle() }
-                    .buttonStyle(QuietButtonStyle(selected: spotify.connected))
-                    .help("Spotify track information and playback · S")
-                Button("FILE") { audio.openFile() }
-                    .buttonStyle(QuietButtonStyle(selected: audio.source == .file))
-                    .help("Open an audio file · O")
-            }.font(SereinType.mono()).tracking(2.5).disabled(audio.busy)
+                }
+                sourceButton("File", on: audio.source == .file, help: "Open an audio file · O") { audio.openFile() }
+                Rectangle().fill(SereinType.ink.opacity(0.34)).frame(width: 1, height: 10).padding(.horizontal, 14)
+                sourceButton("Spotify titles", on: spotify.connected, help: "Track titles and playback keys from Spotify · S") { spotify.toggle() }
+            }.disabled(audio.busy)
+            listeningLine.frame(height: 18)
+        }
+    }
+
+    private func sourceButton(_ name: String, on: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(name.uppercased(), action: action)
+            .buttonStyle(QuietButtonStyle(selected: on, reach: 14))
+            .help(help)
+            .accessibilityLabel(name)
+            .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// Says what the instrument is waiting for, and nothing once it can hear.
+    /// Its height is always kept, so the rows above never move.
+    private var listeningLine: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let line = listening
+            HStack(spacing: 12) {
+                Text(line).font(SereinType.ui(12.5, weight: 420)).lineLimit(1).inked(0.78, sentence: true)
+                if audio.denied {
+                    Button { if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") { NSWorkspace.shared.open(url) } } label: {
+                        Text("Open Settings").font(SereinType.ui(12.5, weight: 600)).tracking(0).underline()
+                    }.buttonStyle(QuietButtonStyle(selected: true))
+                }
+            }
+            .id(line).transition(.opacity)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: line)
+        }
+    }
+
+    private var listening: String {
+        if audio.denied { return "macOS isn’t letting Serein hear this Mac." }
+        if audio.busy && audio.pending == .system { return "Connecting to this Mac’s audio…" }
+        switch audio.source {
+        case .resting:
+            return spotify.connected
+                ? "Spotify names the track. Choose System Audio to see it."
+                : "At rest. System Audio follows whatever this Mac is playing."
+        case .system:
+            guard audio.isSilent else { return "" }
+            return spotify.connected && !spotify.playing ? "Listening. Spotify is paused." : "Listening. Nothing is playing on this Mac."
+        case .file:
+            return audio.isPlaying ? "" : audio.hasEnded ? "Finished. Space plays it again." : "Paused. Space plays it."
         }
     }
 
     private func presetRow(_ effects: [Effect], gap: CGFloat) -> some View {
-        HStack(spacing: gap) {
+        HStack(spacing: 0) {
             ForEach(effects) { item in
                 Button(item.name.uppercased()) { instrument.effect = item.id }
-                    .buttonStyle(QuietButtonStyle(selected: instrument.effect == item.id))
-                    .font(SereinType.mono()).tracking(2.5).fixedSize()
+                    .buttonStyle(QuietButtonStyle(selected: instrument.effect == item.id, reach: gap / 2))
+                    .fixedSize()
                     .help("\(item.note) · \((item.id + 1) % 10)")
                     .accessibilityLabel(item.name)
                     .accessibilityAddTraits(instrument.effect == item.id ? .isSelected : [])
@@ -173,19 +219,19 @@ struct InstrumentView: View {
             Button { instrument.playPause() } label: {
                 Text(useSpotify ? spotify.title : audio.title)
                     .font(SereinType.ui(22, weight: 600)).tracking(-0.3).lineLimit(1)
-            }.buttonStyle(QuietButtonStyle(selected: true)).help("Play / pause · Space")
+            }.buttonStyle(QuietButtonStyle(selected: true)).padding(.vertical, -4).help("Play / pause · Space")
             Text(useSpotify ? spotify.artist : audio.subtitle)
-                .font(SereinType.ui(13, weight: 500)).foregroundStyle(SereinType.ink.opacity(0.62)).lineLimit(1)
+                .font(SereinType.ui(13, weight: 500)).lineLimit(1).inked(0.74, sentence: true)
             if audio.source == .file {
                 TimelineView(.periodic(from: .now, by: 0.4)) { _ in
                     ZStack(alignment: .leading) {
                         Rectangle().fill(SereinType.ink.opacity(0.1))
                         Rectangle().fill(SereinType.ink.opacity(0.55))
                             .frame(width: 220 * min(1, audio.position / max(1, audio.duration)))
-                    }.frame(width: 220, height: 1).padding(.top, 4)
+                    }.frame(width: 220, height: 1).padding(.top, 4).shadow(color: .black.opacity(0.8), radius: 6)
                 }.accessibilityLabel("Playback progress")
             }
-        }.shadow(color: .black.opacity(0.8), radius: 18)
+        }
     }
 
     private func opening(width: CGFloat) -> some View {
@@ -211,20 +257,21 @@ struct InstrumentView: View {
         }
     }
 
+    /// Stays open, so worlds can be tried against the music one after another.
     private var palettes: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("COLOUR WORLDS").font(SereinType.mono(9)).tracking(2).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            Text("COLOUR WORLDS").font(SereinType.mono(10.5)).tracking(1.6).foregroundStyle(.secondary).padding(.bottom, 9)
             ForEach(ColourWorld.all) { world in
-                Button { instrument.palette = world.id; paletteOpen = false } label: {
-                    HStack(spacing: 14) {
-                        Circle().fill(LinearGradient(colors: world.colors, startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 8, height: 8)
-                        Text(world.name).font(SereinType.ui(12))
-                        Spacer()
-                        if world.id == instrument.palette { Text("·") }
-                    }.frame(width: 170)
-                }.buttonStyle(QuietButtonStyle(selected: world.id == instrument.palette))
+                let selected = world.id == instrument.palette
+                Button { instrument.palette = world.id } label: {
+                    HStack(spacing: 16) {
+                        WorldRamp(world: world, seed: instrument.seed).frame(width: 104, height: 14)
+                        Text(world.name).font(SereinType.ui(13, weight: selected ? 650 : 450))
+                    }.frame(width: 204, height: 32, alignment: .leading)
+                }.buttonStyle(WorldButtonStyle(selected: selected))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
             }
-        }.padding(24)
+        }.padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
     }
 
     private var settings: some View {
@@ -264,24 +311,82 @@ struct InstrumentView: View {
 }
 
 
+private extension View {
+    /// Dim text over a live image. A shadow takes its caster's opacity, so 40%
+    /// ink cast a 40% shadow: the faintest words had the least behind them. The
+    /// shade here is cast by a solid copy underneath. Over dark it is invisible;
+    /// over light it is only as wide as the word. A sentence takes the lighter
+    /// one: at full strength its words' shades join into a band.
+    func inked(_ level: Double, sentence: Bool = false) -> some View { modifier(Inked(level: level, sentence: sentence)) }
+}
+
+private struct Inked: ViewModifier {
+    let level: Double
+    let sentence: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(SereinType.ink.opacity(contrast == .increased ? max(0.92, level) : level))
+            .background {
+                content.foregroundStyle(.black)
+                    .shadow(color: .black, radius: sentence ? 1.5 : 3)
+                    .shadow(color: .black.opacity(sentence ? 0.8 : 1), radius: sentence ? 5 : 3)
+                    .shadow(color: .black.opacity(sentence ? 0.6 : 1), radius: sentence ? 12 : 6)
+                    .accessibilityHidden(true)
+            }
+    }
+}
+
 private struct QuietButtonStyle: ButtonStyle {
     var selected = false
+    var size: CGFloat = 11.5
+    /// Clear space on each side that still belongs to the word.
+    var reach: CGFloat = 0
     func makeBody(configuration: Configuration) -> some View {
-        QuietLabel(configuration: configuration, selected: selected)
+        QuietLabel(configuration: configuration, style: self)
     }
     private struct QuietLabel: View {
+        let configuration: ButtonStyle.Configuration
+        let style: QuietButtonStyle
+        @State private var hovered = false
+        @Environment(\.colorSchemeContrast) private var contrast
+        var body: some View {
+            configuration.label
+                // Monospaced: the chosen word gains weight without gaining width.
+                .font(SereinType.mono(style.size, weight: style.selected ? 700 : 450)).tracking(1.6)
+                .underline(style.selected && contrast == .increased)
+                .inked(configuration.isPressed ? 0.75 : style.selected ? 1 : hovered ? 0.88 : 0.68)
+                .padding(.vertical, 8).padding(.horizontal, style.reach)
+                .contentShape(Rectangle())
+                .onHover { hovered = $0 }
+                .animation(.easeOut(duration: 0.26), value: hovered)
+                .animation(.easeInOut(duration: 0.4), value: style.selected)
+        }
+    }
+}
+
+/// The colours a world mixes between, dark to light, as the shaders do.
+private struct WorldRamp: View {
+    let world: ColourWorld
+    let seed: Float
+    var body: some View {
+        LinearGradient(colors: world.colors(seed: seed), startPoint: .leading, endPoint: .trailing)
+            .clipShape(RoundedRectangle(cornerRadius: 1.5)).accessibilityHidden(true)
+    }
+}
+
+/// Rows in a popover sit on a material, and need no shade.
+private struct WorldButtonStyle: ButtonStyle {
+    let selected: Bool
+    func makeBody(configuration: Configuration) -> some View { Row(configuration: configuration, selected: selected) }
+    private struct Row: View {
         let configuration: ButtonStyle.Configuration
         let selected: Bool
         @State private var hovered = false
         var body: some View {
             configuration.label
-                .foregroundStyle(SereinType.ink.opacity(configuration.isPressed ? 0.7 : selected ? 0.96 : hovered ? 0.82 : 0.40))
-                .padding(.vertical, 4)
-                .contentShape(Rectangle())
-                .shadow(color: .black.opacity(0.95), radius: 12)
-                .onHover { hovered = $0 }
-                .animation(.easeOut(duration: 0.26), value: hovered)
-                .animation(.easeInOut(duration: 0.4), value: selected)
+                .foregroundStyle(SereinType.ink.opacity(selected || hovered || configuration.isPressed ? 1 : 0.68))
+                .contentShape(Rectangle()).onHover { hovered = $0 }
         }
     }
 }

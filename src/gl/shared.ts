@@ -265,6 +265,22 @@ float history(float x, float age) {
 ${PALETTE_GLSL}`;
 
 export const EPILOGUE = `
+/** Three values per cell and per frame, with no seed and no visible period. */
+vec3 hash33(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+
+/** Soft clumps of silver, a new set every frame. */
+vec3 filmGrain(vec2 p, float frame) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash33(vec3(i, frame)), hash33(vec3(i + vec2(1.0, 0.0), frame)), f.x),
+             mix(hash33(vec3(i + vec2(0.0, 1.0), frame)), hash33(vec3(i + vec2(1.0), frame)), f.x), f.y);
+}
+
 vec3 aces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
@@ -280,16 +296,29 @@ void main() {
   float vignette = 1.0 - dot(v, v) * (0.62 - u_level * 0.12);
   col *= clamp(vignette, 0.0, 1.0);
 
-  col = mix(col, aces(col), 0.88);
+  // Below display white this is the film curve, channel by channel. Above it
+  // the channels clip one at a time, which turns pink to violet. So the hottest
+  // light keeps the hue it was painted in, paled toward white until it is
+  // exactly as bright as the curve made it.
+  const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+  float peak = max(max(col.r, col.g), max(col.b, 1e-4));
+  vec3 film = clamp(mix(col, aces(col), 0.88), 0.0, 1.0);
+  float top = max(max(film.r, film.g), film.b);
+  vec3 held = col / peak * top;
+  float pale = clamp((dot(film, LUMA) - dot(held, LUMA)) / max(top - dot(held, LUMA), 1e-4), 0.0, 1.0);
+  col = mix(film, mix(held, vec3(top), pale), smoothstep(0.70, 2.40, peak));
 
-  // Film grain, denser in the shadows where banding would otherwise show.
-  float g = hash21(gl_FragCoord.xy + fract(u_time) * 419.0) - 0.5;
+  // Grain is density, so it scales the light instead of being added to it:
+  // black stays black. Its clumps are sized by the frame, not by the pixel,
+  // and turned off the pixel grid. hash21 made it repeat every 50 by 100
+  // pixels, like wallpaper.
+  vec3 g = filmGrain(rot2(0.6) * gl_FragCoord.xy * 700.0 / u_resolution.y, fract(u_time) * 7.31) - 0.5;
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col += g * u_grain * mix(0.055, 0.012, smoothstep(0.0, 0.35, luma));
+  col *= 1.0 + mix(vec3(g.x), g, 0.30) * u_grain * mix(0.62, 0.07, smoothstep(0.02, 0.65, luma));
 
-  // Ordered dither so deep gradients never band on 8-bit displays.
-  float dither = (hash21(gl_FragCoord.xy * 1.37 + 11.0) - 0.5) / 255.0;
-  col += dither;
+  // Triangular dither, one 8-bit step wide, so deep gradients never band.
+  vec3 d = hash33(vec3(gl_FragCoord.xy, fract(u_time) * 3.7)) + hash33(vec3(gl_FragCoord.xy + 71.0, fract(u_time) * 5.3)) - 1.0;
+  col += d / 255.0;
 
   outColor = vec4(max(col, vec3(0.0)), u_alpha);
 }`;

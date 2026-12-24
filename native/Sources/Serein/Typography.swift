@@ -14,7 +14,7 @@ enum SereinType {
         }
     }
     static func ui(_ size: CGFloat, weight: CGFloat = 450) -> Font { variable("Inter-Regular", size, weight) }
-    static func mono(_ size: CGFloat = 10.5) -> Font { variable("JetBrainsMono-Regular", size, 400) }
+    static func mono(_ size: CGFloat = 11.5, weight: CGFloat = 450) -> Font { variable("JetBrainsMono-Regular", size, weight) }
     private static func variable(_ name: String, _ size: CGFloat, _ weight: CGFloat) -> Font {
         let descriptor = CTFontDescriptorCreateWithAttributes([
             kCTFontNameAttribute: name,

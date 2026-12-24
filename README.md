@@ -1,7 +1,7 @@
 # Serein for macOS
 
 A listening instrument, now built in **SwiftUI and Metal**. Give it music and it
-answers in light: ten effects, thirteen colour worlds, and a musical clock that
+answers in light: nine effects, thirteen colour worlds, and a musical clock that
 follows the sound. Audio analysis stays on your Mac.
 
 The native app uses AVAudioEngine, ScreenCaptureKit, Accelerate FFTs, and Metal.
@@ -48,14 +48,14 @@ The native app does not use or request access to your microphone.
   supply the now-playing label.
 - **Stop Listening**, in the more menu, returns to a slow synthetic field. No permission
   is requested at launch.
-- **Spotify**, in the bottom controls, optionally reads the running Spotify desktop
+- **Spotify titles**, in the bottom controls, optionally reads the running Spotify desktop
   app's title, artist, and playback state through local Apple Events. It also
   supports play/pause and previous/next track. Allow the Automation prompt, then
   choose **System audio** separately to visualize Spotify's audio. No client ID or
   OAuth setup is required by the native app.
 
-If permission is denied, the app returns to Rest and explains where to enable
-access. Permission names vary by macOS release. Protected audio may be unavailable
+If permission is denied, the app returns to Rest and says so beneath the
+controls, with a button that opens the right page of System Settings. Permission names vary by macOS release. Protected audio may be unavailable
 to system capture. Live system capture and Spotify require your OS
 permissions and external sources; tests do not grant those permissions.
 
@@ -63,9 +63,13 @@ permissions and external sources; tests do not grant those permissions.
 
 The native interface follows the original Serein design: an expansive opening
 wordmark, the original bundled Inter and JetBrains Mono fonts, an unobstructed
-canvas, and quiet text-only controls. The current effect appears beneath the
-small mark at the top. Track information appears only for a real track. Colour
-worlds and tuning are available from the upper-right controls. At smaller window
+canvas, and quiet text-only controls. There is no panel behind them: each word
+casts its own shade, so it stays readable over a bright picture. A line beneath
+the sources says what the app is waiting for (at rest, connecting, hearing
+silence, paused, or refused by macOS) and disappears once it can hear. The
+current effect appears beneath the small mark at the top. Track information appears only for a real track. Colour
+worlds and tuning are available from the upper-right controls; each world is
+shown as the ramp its shader uses, and the list stays open while you compare. At smaller window
 widths, effect navigation wraps into two balanced rows. `U` hides the controls
 and `T` independently hides the track information.
 
@@ -73,8 +77,8 @@ and `T` independently hides the track information.
 
 Every effect is written once in GLSL, in `src/gl/presets/`, and ported to Metal
 by `scripts/port-metal.py` with its geometry, audio mappings, tone mapping,
-grain, and transitions intact. The first seven are the originals; Corona, Wick,
-and Boreal were added in the same language and by the same rules.
+grain, and transitions intact. The first seven are the originals; Corona and
+Boreal were added in the same language and by the same rules.
 
 | Effect | What it listens to |
 | --- | --- |
@@ -86,13 +90,13 @@ and Boreal were added in the same language and by the same rules.
 | Fathom | Sunlight bent through the surface onto the seabed |
 | Quicksilver | Liquid metal standing up into the shape of the note |
 | Corona | An eclipse, its light streaming out on the wind |
-| Wick | One flame, the music rising through it as heat |
 | Boreal | Curtains of light folding away over a still lake |
 
 All thirteen colour worlds remain: Native, Ember, Glacier, Nocturne, Iris,
 Cinder, Peony, Verdigris, Absinthe, Tide, Copper, Bruise, and Aurora. Effects and
 palettes dissolve over 1.6 seconds. The selected effect and palette persist
-between launches.
+between launches. Every launch starts from a new seed, which sets the
+composition and the Native colours.
 
 The tuning popover controls motion, response, grain, and resolution. Set motion
 to zero for a still composition whose light continues to follow the sound.
@@ -105,7 +109,7 @@ minimised, hidden, or on another Space skips rendering entirely.
 
 | Key | Action |
 | --- | --- |
-| `1`–`9`, `0` | Select an effect |
+| `1`–`9` | Select an effect |
 | `N` | Next effect |
 | `C` / `Shift C` | Next / previous colour world |
 | `L` / `O` | System audio / file |
@@ -133,6 +137,7 @@ native/Sources/Serein/
   KeyboardInput.swift                 Canvas-scoped musical shortcuts
   Instrument.swift                    Effect catalogue and settings
   AudioController.swift               System capture and file playback
+  FileListener.swift                  Reads a playing file to the analyzer as it is heard
   AudioAnalysis.swift                 FFT, bands, onsets, tempo, fast/slow spectra
   SpotifyController.swift             Optional Spotify desktop integration
   FeatureStream.swift                 Frame-rate features, continuous across sources
@@ -156,16 +161,27 @@ magnitude in each band against a threshold that follows the band's own recent
 average; every fourth hop it measures levels, bands, and fast and sustained
 spectra in a 4,096-sample transform. It also measures the section: where the
 current passage sits in the song's own range over the last minute, so a chorus
-reads differently from a verse. Snapshots are published every 11 ms, and
+reads differently from a verse. Tempo comes from how hard those onsets land in
+plain magnitude, not dB, so hats between the beats do not double a slow song;
+the beat is where the last eight seconds of them pile up at that tempo. It is
+still an estimate: syncopated songs and fast drum and bass can lock to the
+wrong multiple. Snapshots are published every 11 ms, and
 `FeatureStream` carries them to the 60 Hz frame: onsets decay every frame, the
 beat phase is extrapolated between snapshots, and a change of source or a pause
 dissolves over 0.8 seconds, with the beat counter running on continuously.
+
+A file is not tapped from the player, because macOS delivers taps in blocks of
+at least 100 ms. `FileListener` opens it a second time and reads it to the
+analyzer every 5 ms at the player's own playhead, less the output's reported
+latency and 25 ms ahead, about what the picture takes to reach the screen.
 
 `swift test` checks silence, known tones at 44.1/48/96 kHz, kick, snare, and hat
 detection in a drum pattern over sustained music, the section of a quiet
 passage against a loud one, stereo downmix, file decoding, native pause/resume/replay, playback across an output-device change,
 ScreenCaptureKit audio-buffer conversion, a 120 BPM pulse train and the beat
-phase locking onto it, continuity across a change of source, and all ten
+phase locking onto it, tempo and pulse at 70, 112, and 128 BPM, a chord held for
+a minute, the delay between a kick in a playing file and its flash, continuity
+across a change of source, and all nine
 effects on a real Metal GPU under silence, resting, and active audio. GPU checks
 reject nonfinite and black output and require distinct frames from each effect.
 Save review PNGs with:

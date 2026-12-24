@@ -25,8 +25,17 @@ cp native/Info.plist "$APP/Contents/Info.plist"
 rm -rf "$APP/Contents/MacOS/Serein_Serein.bundle"
 # The source stays in the bundle as a fallback for the precompiled library.
 cp native/Sources/Serein/Resources/Effects.metal "$APP/Contents/Resources/Effects.metal"
-xcrun -sdk macosx metal -mmacosx-version-min=14.0 -o "$APP/Contents/Resources/Effects.metallib" \
-    native/Sources/Serein/Resources/Effects.metal
+# Xcode ships its Metal compiler separately, and an update can remove it. The
+# app then compiles the source at launch; an older library left in the bundle
+# would be loaded first and show the previous effects.
+if xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+    xcrun -sdk macosx metal -mmacosx-version-min=14.0 -o "$APP/Contents/Resources/Effects.metallib" \
+        native/Sources/Serein/Resources/Effects.metal
+else
+    rm -f "$APP/Contents/Resources/Effects.metallib"
+    echo "No Metal compiler: the effects will compile at launch. To install it:"
+    echo "  xcodebuild -downloadComponent MetalToolchain"
+fi
 cp -R native/Sources/Serein/Resources/Fonts "$APP/Contents/Resources/"
 codesign --force --sign "$SIGN_IDENTITY" "$APP"
 codesign --verify --strict "$APP"

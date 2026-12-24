@@ -7,37 +7,37 @@ float3(0.878431, 0.203922, 0.101961),
 float3(0.909804, 0.760784, 0.164706),
 float3(0.247059, 0.658824, 0.847059),
 float3(0.003922, 0.027451, 0.058824),
-float3(0.121569, 0.435294, 0.815686),
-float3(0.784314, 0.878431, 0.290196),
+float3(0.172549, 0.400000, 0.847059),
+float3(0.517647, 0.776471, 0.933333),
 float3(0.878431, 0.376471, 0.564706),
 float3(0.011765, 0.015686, 0.054902),
-float3(0.290196, 0.294118, 0.752941),
-float3(0.815686, 0.372549, 0.627451),
+float3(0.478431, 0.184314, 0.564706),
+float3(0.329412, 0.407843, 0.878431),
 float3(0.909804, 0.815686, 0.439216),
 float3(0.039216, 0.015686, 0.101961),
-float3(0.478431, 0.184314, 0.815686),
-float3(0.878431, 0.313725, 0.541176),
+float3(0.184314, 0.337255, 0.784314),
+float3(0.627451, 0.313725, 0.878431),
 float3(0.498039, 0.847059, 0.752941),
 float3(0.019608, 0.023529, 0.062745),
 float3(0.184314, 0.372549, 0.690196),
 float3(0.878431, 0.439216, 0.250980),
 float3(0.847059, 0.815686, 0.376471),
 float3(0.070588, 0.011765, 0.047059),
-float3(0.815686, 0.156863, 0.376471),
-float3(0.941176, 0.627451, 0.250980),
+float3(0.752941, 0.290196, 0.094118),
+float3(0.941176, 0.407843, 0.611765),
 float3(0.376471, 0.752941, 0.690196),
 float3(0.007843, 0.062745, 0.035294),
-float3(0.101961, 0.541176, 0.376471),
-float3(0.815686, 0.784314, 0.250980),
+float3(0.603922, 0.329412, 0.125490),
+float3(0.188235, 0.741176, 0.611765),
 float3(0.690196, 0.376471, 0.815686),
 float3(0.019608, 0.047059, 0.023529),
 float3(0.290196, 0.603922, 0.227451),
 float3(0.847059, 0.815686, 0.250980),
 float3(0.878431, 0.407843, 0.313725),
 float3(0.003922, 0.031373, 0.047059),
-float3(0.101961, 0.478431, 0.564706),
-float3(0.878431, 0.415686, 0.188235),
-float3(0.690196, 0.658824, 0.878431),
+float3(0.227451, 0.247059, 0.658824),
+float3(0.121569, 0.623529, 0.752941),
+float3(0.941176, 0.564706, 0.352941),
 float3(0.039216, 0.023529, 0.015686),
 float3(0.627451, 0.250980, 0.094118),
 float3(0.878431, 0.627451, 0.250980),
@@ -244,22 +244,82 @@ float3 world(float t) {
 }
 
 
+
+float3 noiseD(float2 p) {
+  float2 i = floor(p);
+  float2 f = fract(p);
+  float2 w = f * f * (3.0 - 2.0 * f);
+  float2 dw = 6.0 * f * (1.0 - f);
+  float a = hash21(i);
+  float b = hash21(i + float2(1.0, 0.0)) - a;
+  float c = hash21(i + float2(0.0, 1.0)) - a;
+  float e = hash21(i + float2(1.0)) - a - b - c;
+  return float3(a + b * w.x + c * w.y + e * w.x * w.y,
+              dw * (float2(b, c) + e * w.yx));
+}
+
+float3 fbmD(float2 p) {
+  float3 value = float3(0.085, 0.0, 0.0);
+  float amp = 0.5;
+  float2x2 rot = float2x2(float2(0.82, -0.57), float2( 0.57, 0.82));
+  float2x2 chain = float2x2(float2(1.0, 0.0), float2( 0.0, 1.0));
+  for (int i = 0; i < 3; i++) {
+    float3 n = noiseD(p);
+    value += amp * float3(n.x, n.yz * chain);
+    p = rot * p * 2.03 + 1.7;
+    chain = rot * chain * 2.03;
+    amp *= 0.42;
+  }
+  return value;
+}
+
 float3 veil(float2 uvIn, float2 st) {
   float2 uv = uvIn * 2.0;
-  float t = u_time;
+  float t = u_flow;
   float2 p = rot2(-0.12) * uv;
+  float px = 2.0 / u_resolution.y;
 
-  float warp = fbm(p * (1.38 + u_mid * 0.55) + float2(t * 0.045, u_seed));
-  float warp2 = fbm(p * 2.45 - float2(t * 0.03, u_seed * 0.7));
+  const float2 scale = float2(1.62, 0.80);
+  float3 warp = fbmD(p * scale + float2(t * 0.045, u_seed));
+  float3 warp2 = fbmD(p * 2.45 - float2(t * 0.03, u_seed * 0.7));
+  warp.yz *= scale;
+  warp2.yz *= 2.45;
 
-  float y = p.y
-    + (warp - 0.5) * (0.48 + u_bass * 0.52)
-    + sin(p.x * 2.2 + t * 0.35) * (0.06 + u_sub * 0.09);
-  y += sin(p.x * 8.0 - t * 2.4) * u_flux * 0.025;
+  const float lift = 0.78;
+  const float sway = 0.10;
+  float y = p.y + (warp.x - 0.5) * lift
+    + sin(p.x * 2.2 + t * 0.35) * sway;
+  float2 slope = float2(0.0, 1.0) + warp.yz * lift
+    + float2(cos(p.x * 2.2 + t * 0.35) * 2.2 * sway, 0.0);
 
-  float membrane = line(y, 0.018 + u_level * 0.034 + u_pulse * 0.018);
-  float filament = line(y + 0.19 + (warp2 - 0.5) * 0.20, 0.005 + u_air * 0.018);
-  float echo = line(y - 0.20 + sin(p.x * 3.4 - t) * 0.07, 0.004 + u_mid * 0.01);
+  float yFilament = y + 0.19 + (warp2.x - 0.5) * 0.20;
+  float yEcho = y - 0.20 + sin(p.x * 3.4 - t) * 0.07;
+
+  float d = y / max(length(slope), 0.35);
+  float dFilament = abs(yFilament) / max(length(slope + warp2.yz * 0.20), 0.35);
+  float dEcho = abs(yEcho) / max(length(slope + float2(cos(p.x * 3.4 - t) * 0.238, 0.0)), 0.35);
+
+  float turn = 0.5 + 0.5 * sin(p.x * 2.6 + warp2.x * 7.0 - t * 0.11);
+  float girth = (0.026 + u_level * 0.038 + u_pulse * 0.014) * mix(0.35, 1.25, turn);
+  float across = clamp(d / girth, -1.0, 1.0);
+  float body = 1.0 - smoothStep(girth - px, girth + px, abs(d));
+
+  float between = clamp(yFilament / max(yFilament - yEcho, 0.05), 0.0, 1.0);
+  float gather = between * 5.0 + p.x * 3.2 + warp2.x * 9.0 + t * 0.05;
+  float crease = 0.5 + 0.5 * sin(gather);
+  float fine = 0.5 + 0.5 * sin(gather * 2.7 - warp.x * 8.0);
+  float sheen = spow(crease, 3.0) * (0.70 + 0.30 * fine);
+  float rim = spow(abs(across), 7.0);
+  float film = 0.20 + 0.60 * sheen + 0.36 * rim;
+
+  float held = smoothStep(-px, px, yFilament) * smoothStep(-px, px, -yEcho);
+  float drape = held * (0.035 + (0.15 + u_bass * 0.22) * sheen) * (0.40 + 0.60 * exp(-abs(d) * 9.0));
+
+  float glint = 0.35 + 0.95 * smoothStep(0.25, 0.75, warp2.x);
+  float wFilament = (0.0032 + u_air * 0.008) * (0.6 + 0.8 * warp.x);
+  float wEcho = (0.0026 + u_mid * 0.005) * (0.6 + 0.8 * warp.x);
+  float filament = (1.0 - smoothStep(wFilament - px, wFilament + px, dFilament)) * glint;
+  float echo = (1.0 - smoothStep(wEcho - px, wEcho + px, dEcho)) * (1.45 - glint);
   float haze = exp(-4.6 * abs(y));
   float sideFade = smoothStep(1.55, 0.05, abs(p.x));
 
@@ -267,13 +327,14 @@ float3 veil(float2 uvIn, float2 st) {
   float3 lilac = world(0.48);
   float3 ice = world(0.74);
   float3 echoTone = world(1.00);
-  float3 spectral = mix(ember, lilac, smoothStep(-0.8, 0.9, p.x + warp));
+  float3 spectral = mix(ember, lilac, smoothStep(-0.8, 0.9, p.x + warp.x));
 
+  float passage = 0.55 + u_section * 0.50;
   float3 col = float3(0.022, 0.021, 0.019);
-  col = mix(col, spectral, membrane * sideFade);
-  col += filament * ice * (0.45 + u_air * 0.55) * sideFade;
-  col += echo * echoTone * (0.18 + u_flux * 0.5) * sideFade;
-  col += haze * spectral * (0.06 + u_level * 0.20 + u_pulse * 0.14) * sideFade;
+  col += spectral * (body * film + drape) * sideFade * passage;
+  col += filament * ice * (0.45 + u_air * 0.55) * sideFade * passage;
+  col += echo * echoTone * (0.24 + u_flux * 0.5) * sideFade * passage;
+  col += haze * spectral * (0.06 + u_level * 0.20 + u_pulse * 0.14) * sideFade * passage;
 
   return col;
 }
@@ -352,13 +413,6 @@ float3 bloom(float2 uv, float2 st) {
 }
 
 
-float segment(float2 p, float2 a, float2 b) {
-  float2 pa = p - a;
-  float2 ba = b - a;
-  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
-  return length(pa - ba * h);
-}
-
 float2 bodyAt(float s, float t, float lean) {
   float k1 = 0.48 + fract(u_seed * 0.317) * 0.55;
   float k2 = 0.80 + fract(u_seed * 0.713) * 0.70;
@@ -389,32 +443,56 @@ float3 coil(float2 uv, float2 st) {
 
   float lean = specSlow(0.10) * 0.5 + u_swell * 0.5;
 
+  float2 lightDir = normalize(float2(-0.55, 0.84));
+  float reach = 3.4 + fract(u_seed * 0.107) * 2.2;
+
+  float band = spow(specSlow(0.04), 1.2);
+  float lit = spow(spec(0.04), 1.2);
+
   const int SEGMENTS = 46;
   float2 previous = bodyAt(0.0, t, lean);
 
   for (int i = 1; i <= SEGMENTS; i++) {
     float s = float(i) / float(SEGMENTS);
 
-    float band = spow(specSlow(0.04 + s * 0.84), 1.2);
-    float lit = spow(spec(0.04 + s * 0.84), 1.2);
+    band = mix(spow(specSlow(0.04 + s * 0.84), 1.2), band, 0.65);
+    lit = mix(spow(spec(0.04 + s * 0.84), 1.2), lit, 0.65);
 
     float2 here = bodyAt(s, t, lean);
 
     float taper = spow(sin(s * PI), 0.5);
     float knots = 0.86 + 0.14 * sin(s * 7.0 + u_seed * 3.0);
-    float thickness = (0.024 + band * 0.080 + u_kick * 0.026 + u_sub * 0.020) * taper * knots + 0.002;
 
-    float d = segment(p, previous, here);
-    nearest = min(nearest, d);
+    float near = 1.0 + 0.42 * sin((s * reach - t * 0.15) * 1.31 + u_seed * 2.9);
+    float thickness = (0.024 + band * 0.080 + u_kick * 0.026 + u_sub * 0.020) * taper * knots * near + 0.002;
+
+    float2 pa = p - previous;
+    float2 ba = here - previous;
+    float len = max(length(ba), 1e-4);
+    float2 dir = ba / len;
+    float along = dot(pa, dir);
+    float2 off = pa - dir * along;
+    float beyond = along - clamp(along, 0.0, len);
+    nearest = min(nearest, length(off + dir * beyond));
     previous = here;
 
-    float glow = thickness / (d + thickness * 0.70);
-    float core = spow(glow, 3.6);
-    float halo = spow(glow, 1.8);
+    float a = thickness * 0.36;
+    float c = dot(off, off) + a * a;
+    float u0 = -along;
+    float u1 = len - along;
+    float q0 = 1.0 / sqrt(c + u0 * u0);
+    float q1 = 1.0 / sqrt(c + u1 * u1);
+    float once = u1 * q1 - u0 * q0;
+    float cubed = u1 * q1 * q1 * q1 - u0 * q0 * q0 * q0;
+    float fall = a * a / c;
+    float halo = 0.5 * fall * once;
+    float core = 0.25 * fall * (a * a * cubed + 2.0 * fall * once);
+
+    float side = 1.0 + 0.75 * dot(off, lightDir) / sqrt(c);
 
     float3 tone = world(0.20 + s * 0.44 + lit * 0.34 + u_centroid * 0.14 + u_section * 0.12);
-    col += tone * core * taper * (0.048 + lit * 0.17 + u_kick * 0.06) * (0.40 + u_section * 0.75);
-    col += tone * halo * taper * (0.024 + lit * 0.075) * (0.35 + u_section * 0.75);
+    col += tone * core * side * near * taper * (0.34 + lit * 0.90 + u_kick * 0.20) * (0.40 + u_section * 0.75);
+    col += tone * halo * taper * (0.10 + lit * 0.28) * (0.35 + u_section * 0.75);
   }
 
   col += world(0.30) * exp(-nearest * 3.2) * (0.035 + u_level * 0.26 + u_pulse * 0.12 + u_section * 0.10);
@@ -424,7 +502,10 @@ float3 coil(float2 uv, float2 st) {
   float2 id = floor(grid);
   float2 f = fract(grid) - 0.5;
   float2 h = hash22(id);
-  float mote = smoothStep(0.09, 0.0, length(f - (h - 0.5) * 0.7)) * spow(h.x, 3.0);
+
+  float2 k = hash22(id + 71.0);
+  float size = mix(0.035, 0.10, k.y * k.y);
+  float mote = smoothStep(size, 0.0, length(f - (h - 0.5) * 0.78)) * spow(k.x, 5.0) * 1.5;
 
   col += world(0.72) * mote * exp(-nearest * 2.0) * (0.10 + u_section * 0.45 + u_hat * 1.1);
 
@@ -489,15 +570,23 @@ float3 ink(float2 uv, float2 st) {
   return col;
 }
 
+
+float neckAt(float u) {
+  return 0.44 - 0.33 * u * u * (3.0 - 2.0 * u) + 0.05 * u;
+}
+
+float footAt(float u) {
+  return -0.44 + 0.25 * u * u;
+}
+
 float3 harp(float2 uv, float2 st) {
   float t = u_flow;
   float2 p = uv;
 
   float3 col = float3(0.0);
-  float height = clamp(p.y + 0.5, 0.0, 1.0);
 
-  float hang = smoothStep(0.0, 0.10, height) * smoothStep(1.0, 0.90, height);
-  float along = sin(clamp((height - 0.06) / 0.88, 0.0, 1.0) * PI);
+  float3 pool = float3(0.0);
+  float px = 0.75 / u_resolution.y;
 
   const int STRINGS = 16;
   for (int i = 0; i < STRINGS; i++) {
@@ -505,11 +594,16 @@ float3 harp(float2 uv, float2 st) {
 
     float band = spow(specSlow(0.04 + k * 0.86), 1.35);
     float lit = spow(spec(0.04 + k * 0.86), 1.35);
-
     float presence = smoothStep(0.12, 0.58, band);
-    if (presence < 0.004) continue;
 
-    float x0 = (k - 0.5) * 1.58;
+    float u = 1.0 - spow(1.0 - k, 1.25);
+    float x0 = (u - 0.5) * 1.50;
+    float neck = neckAt(u);
+    float foot = footAt(u);
+    float height = clamp((p.y - foot) / (neck - foot), 0.0, 1.0);
+
+    float hang = smoothStep(0.0, 0.05, height) * smoothStep(1.0, 0.95, height);
+    float along = 0.30 + 0.70 * sin(height * PI);
 
     float excite = clamp(
       u_kick * smoothStep(0.62, 0.0, k)
@@ -517,31 +611,39 @@ float3 harp(float2 uv, float2 st) {
       + u_hat * smoothStep(0.55, 1.0, k) * 0.7,
       0.0, 1.0);
 
-    float shape = sin(height * PI) * 0.86 + sin(height * TAU) * 0.14;
-    float rate = (1.1 + k * 4.6) * (0.45 + u_motion * 0.75);
-    float swing = sin(t * rate + float(i) * 1.7) * band * (0.008 + excite * 0.045);
-    float x = x0 + shape * swing;
+    float d = abs(p.x - x0);
+    float width = max(0.0010 + band * 0.0016, px);
+    float shape = sin(height * PI);
+    float swing = shape * presence * (0.0008 + excite * 0.0085) * (1.15 - k * 0.80);
+    float open = max(swing * swing - d * d, 0.0);
+    float core = width / sqrt(open * 2.6 + width * width + width * swing * 0.3)
+      * exp(-spow(max(d - swing, 0.0) / width, 1.4));
 
-    float d = abs(p.x - x);
-    float width = 0.0010 + band * 0.0022;
-    float core = exp(-spow(d / width, 1.4));
-    float glow = exp(-d * (90.0 - band * 45.0));
-    float burn = 0.55 + lit * 0.85 + excite * 0.6;
+    float glow = exp(-max(d - swing, 0.0) * (90.0 - band * 45.0));
+    float burn = 0.55 + lit * 0.70 + excite * 0.35;
 
-    float3 tone = world(0.14 + k * 0.42 + lit * 0.36 + u_centroid * 0.08);
-    col += tone * core * along * hang * presence * burn * (0.28 + band * 1.5);
-    col += tone * glow * along * hang * presence * burn * (0.010 + band * 0.40);
-
-    float strike = excite;
     float travel = fract(t * 0.55 + float(i) * 0.13);
-    float bead = gauss((height - travel) / 0.055);
-    col += world(0.98) * bead * exp(-d * 130.0) * strike * presence * 1.8;
+    float bead = gauss((height - travel) / 0.16) * excite;
+
+    float3 tone = world(0.12 + k * 0.60 + lit * 0.20 + u_centroid * 0.08);
+    float3 hot = mix(tone, world(0.98), 0.35);
+    float sounding = along * hang * presence * burn;
+    col += mix(tone, hot, bead) * core * sounding * (0.28 + band * 1.1) * (1.0 + bead * 1.4);
+
+    col += tone * glow * sounding * (0.010 + band * 0.24) / (1.0 + swing * 110.0);
+
+    col += world(0.16 + k * 0.40) * exp(-spow(d / max(0.0011, px), 1.4)) * along * hang * (0.18 + u_section * 0.06);
+
+    pool += tone * exp(-d * 13.0) * presence * (0.10 + band * 0.55 + excite * 0.35);
   }
 
-  float top = exp(-(1.0 - height) * 22.0);
-  float bottom = exp(-height * 22.0);
-  col += world(0.46 + u_centroid * 0.28) * (top + bottom)
-    * (0.020 + u_level * 0.24 + u_pulse * 0.12 + u_section * 0.10);
+  float across = clamp(p.x / 1.50 + 0.5, 0.0, 1.0);
+  float over = p.y - neckAt(across);
+  float under = footAt(across) - p.y;
+  float frame = exp(-abs(over) * (over > 0.0 ? 16.0 : 46.0)) + exp(-abs(under) * (under > 0.0 ? 16.0 : 46.0));
+  float edge = exp(-abs(over) * 420.0) + exp(-abs(under) * 420.0);
+  float ends = exp(-max(abs(p.x) - 0.75, 0.0) * 36.0);
+  col += ends * (pool + world(0.30) * (0.11 + u_section * 0.04)) * (frame * 0.16 + edge * 0.40);
 
   col += world(0.16) * fbm3(p * 1.8 + float2(t * 0.008, -t * 0.005)) * (0.014 + u_air * 0.060 + u_section * 0.020);
 
@@ -618,7 +720,7 @@ float3 fathom(float2 uv, float2 st) {
     float sustainHere = specSpread(bandHere);
     float litHere = sustainHere * 0.75 + spec(bandHere) * 0.25;
 
-    float ripple = fbm3(q * 1.55 + float2(0.0, -t * 0.05));
+    float ripple = fbm3(q * 1.55);
     float2 lit = q + sun.xz * toSurface;
     float c = net(lit, t, band, focus, punch);
 
@@ -627,10 +729,17 @@ float3 fathom(float2 uv, float2 st) {
                             fbm3(lit * 0.26 + float2(-t * 0.020, t * 0.013)));
     float haze = exp(-tFloor * 0.20);
 
-    col += world(0.09 + ripple * 0.18 + u_centroid * 0.08)
+    float web = net(lit * 3.4 + 11.0, t * 1.8, band.yzz, focus, 0.0) * exp(-tFloor * 0.10);
+    c = c * (0.74 + 0.36 * web) + web * (0.05 + 0.20 * pool);
+
+    float across = dot(q, float2(0.31, 0.95)) * 21.0 + ripple * 9.0;
+    float crest = smoothStep(1.1, 0.25, 21.0 * tFloor * tFloor / -floorY / u_resolution.y);
+    float grain = 1.0 + (0.30 * cos(across) + 0.12 * cos(across * 2.0 + 0.9)) * crest;
+
+    col += grain * world(0.09 + ripple * 0.18 + u_centroid * 0.08)
          * (0.014 + ripple * 0.030) * haze * (0.35 + pool * 0.65);
 
-    col += world(0.70 + clamp(c, 0.0, 1.0) * 0.28) * c * haze
+    col += grain * world(0.62 + clamp(c * 0.85, 0.0, 1.0) * 0.36) * c * haze
          * (0.45 + pool * 1.00)
 
          * (0.10 + litHere * 0.50 + u_level * 0.18 + u_section * 0.10);
@@ -638,6 +747,13 @@ float3 fathom(float2 uv, float2 st) {
 
   col += world(0.40 + u_centroid * 0.20) * smoothStep(-0.02, 0.50, rd.y)
        * (0.008 + u_level * 0.035 + u_swell * 0.020);
+
+  if (tTop < 40.0) {
+    float2 above = rd.xz * tTop;
+    float under = net(above, t, band, focus, punch);
+    col += world(0.40 + clamp(under, 0.0, 1.0) * 0.14) * under * exp(-tTop * 0.17)
+         * (0.008 + reach * 0.150);
+  }
 
   float far = min(min(tFloor, tTop), 30.0);
   float jitter = hash21(st * 419.0);
@@ -660,7 +776,8 @@ float3 fathom(float2 uv, float2 st) {
   float2 grid = uv * 38.0 + float2(t * 0.6, -t * 0.25);
   float2 id = floor(grid);
   float2 k = hash22(id + 31.0);
-  float mote = smoothStep(0.12, 0.0, length(fract(grid) - 0.5 - (k - 0.5) * 0.6)) * step(0.86, k.x);
+
+  float mote = smoothStep(0.12, 0.0, length(fract(grid) - 0.5 - (fract(k * float2(41.7, 29.3)) - 0.5) * 0.7)) * step(0.86, k.x);
   float inLight = clamp(dot(shafts, float3(0.33)) * 6.0, 0.0, 1.0);
   col += world(0.88) * mote * inLight * (0.06 + u_hat * 0.70 + u_section * 0.10);
 
@@ -668,20 +785,20 @@ float3 fathom(float2 uv, float2 st) {
 }
 
 
-float3 sea(float2 p, float t, float3 band, float pump) {
-  float lo = (0.45 + band.x * 1.15) * pump;
-  float mid = (0.45 + band.y * 1.15) * pump;
-  float hi = (0.45 + band.z * 1.15) * pump;
+float3 sea(float2 p, float t, float3 band, float drive, float2 foot) {
+  float lo = 0.45 + band.x * 1.15;
+  float mid = 0.45 + band.y * 1.15;
+  float hi = 0.45 + band.z * 1.15;
 
   float h = 0.0;
   float2 g = float2(0.0);
 
-  float2 d0 = float2( 0.9997,  0.0262); float k0 =  1.90; float a0 = 1.00 * lo;
-  float2 d1 = float2( 0.9613,  0.2756); float k1 =  2.90; float a1 = 0.78 * lo;
-  float2 d2 = float2( 0.9781, -0.2079); float k2 =  4.30; float a2 = 0.58 * mid;
-  float2 d3 = float2( 0.8988,  0.4384); float k3 =  6.10; float a3 = 0.42 * mid;
-  float2 d4 = float2( 0.9336, -0.3584); float k4 =  8.40; float a4 = 0.30 * hi;
-  float2 d5 = float2( 0.8480,  0.5299); float k5 = 11.60; float a5 = 0.21 * hi;
+  float2 d0 = float2( 0.8141,  0.5807); float k0 =  1.90; float a0 = 1.00 * lo;
+  float2 d1 = float2( 0.6428,  0.7660); float k1 =  2.90; float a1 = 0.78 * lo;
+  float2 d2 = float2( 0.9271,  0.3746); float k2 =  4.30; float a2 = 0.58 * mid;
+  float2 d3 = float2( 0.5000,  0.8661); float k3 =  6.10; float a3 = 0.42 * mid;
+  float2 d4 = float2( 0.9744,  0.2249); float k4 =  8.40; float a4 = 0.30 * hi;
+  float2 d5 = float2( 0.4067,  0.9135); float k5 = 11.60; float a5 = 0.21 * hi;
 
   float s0 = dot(p, d0) * k0 - t * sqrt(k0) * 0.50;
   float s1 = dot(p, d1) * k1 - t * sqrt(k1) * 0.50;
@@ -690,18 +807,24 @@ float3 sea(float2 p, float t, float3 band, float pump) {
   float s4 = dot(p, d4) * k4 - t * sqrt(k4) * 0.50;
   float s5 = dot(p, d5) * k5 - t * sqrt(k5) * 0.50;
 
+  float whole = a0 + a1 + a2 + a3 + a4 + a5 + 1e-4;
+  a4 *= 1.0 + drive * 1.1; a5 *= 1.0 + drive * 1.6;
+
+  a0 *= gauss(k0 * dot(abs(d0), foot)); a1 *= gauss(k1 * dot(abs(d1), foot));
+  a2 *= gauss(k2 * dot(abs(d2), foot)); a3 *= gauss(k3 * dot(abs(d3), foot));
+  a4 *= gauss(k4 * dot(abs(d4), foot)); a5 *= gauss(k5 * dot(abs(d5), foot));
+
   h = a0*sin(s0) + a1*sin(s1) + a2*sin(s2) + a3*sin(s3) + a4*sin(s4) + a5*sin(s5);
   g = a0*k0*cos(s0)*d0 + a1*k1*cos(s1)*d1 + a2*k2*cos(s2)*d2
     + a3*k3*cos(s3)*d3 + a4*k4*cos(s4)*d4 + a5*k5*cos(s5)*d5;
 
-  float norm = 1.0 / (a0 + a1 + a2 + a3 + a4 + a5 + 1e-4);
-  return float3(h * norm, g * norm);
+  return float3(h, g) / whole;
 }
 
 float3 crown(float2 p, float amount) {
   float env = u_kick;
   if (env < 0.003) return float3(0.0);
-  float2 origin = float2(sin(u_flow * 0.05) * 1.15, cos(u_flow * 0.043 + 1.7) * 0.85);
+  float2 origin = float2(sin(u_flow * 0.05) * 1.15, 3.0 + cos(u_flow * 0.043 + 1.7) * 0.85);
   float2 d = p - origin;
   float r = max(length(d), 1e-4);
   float front = (1.0 - env) * 2.4;
@@ -713,25 +836,35 @@ float3 crown(float2 p, float amount) {
 }
 
 float3 room(float3 d) {
-  float3 lamp = normalize(float3(0.46, 0.26, 1.0));
-  float c = max(dot(normalize(d), lamp), 0.0);
+  d = normalize(d);
 
-  float3 col = world(0.99) * spow(c, 2600.0) * (4.0 + u_level * 7.0 + u_pulse * 2.0 + power() * 4.0) * (0.45 + u_section * 0.65);
-  col += world(0.78 + u_centroid * 0.18) * spow(c, 110.0) * (0.40 + u_level * 1.10 + u_section * 0.60);
-  col += world(0.44 + u_centroid * 0.20) * spow(c, 16.0) * (0.020 + u_air * 0.09);
+  float3 lamp = normalize(float3(0.44, 0.165, 1.0));
+  float c = max(dot(d, lamp), 0.0);
 
-  col += world(0.30 + u_centroid * 0.18) * smoothStep(-0.12, 0.8, d.y)
-       * (0.045 + u_swell * 0.070 + u_level * 0.050);
-  return col * smoothStep(-0.30, 0.0, d.y);
+  float section = 0.45 + u_section * 0.65;
+
+  float3 col = world(0.99) * spow(c, 2600.0) * (4.0 + u_level * 5.0 + u_kick * 6.0 + power() * 4.0) * section;
+
+  float halo = 0.40 + u_level * 0.80 + u_section * 0.60 + u_kick * 0.35;
+  col += world(0.78 + u_centroid * 0.18) * (spow(c, 260.0) * 0.44 + spow(c, 60.0) * 0.17) * halo;
+  col += world(0.44 + u_centroid * 0.20) * spow(c, 9.0) * (0.030 + u_level * 0.030 + u_air * 0.09);
+
+  col += world(0.30 + u_centroid * 0.18) * (exp(-d.y * 7.0) * 0.6 + 0.4)
+       * (0.014 + u_swell * 0.022 + u_level * 0.014);
+
+  float box = smoothStep(0.30, 0.48, d.y) * smoothStep(0.86, 0.44, d.y);
+  col += world(0.24 + box * 0.16 + u_centroid * 0.16) * box * gauss((d.x - 0.15) / 0.80)
+       * (0.045 + u_swell * 0.06 + u_level * 0.09) * section;
+  return col;
 }
 
 float3 quicksilver(float2 uv, float2 st) {
   float t = u_flow;
 
-  float3 ro = float3(0.0, 0.40, 0.0);
+  float3 ro = float3(0.0, 0.85, 0.0);
   float3 rd = normalize(float3(uv.x * 1.15, uv.y * 1.15 - 0.26, 1.0));
 
-  if (rd.y > -0.004) return room(rd);
+  if (rd.y > -0.004 * rd.z) return room(rd);
 
   float dist = -ro.y / rd.y;
   float3 hit = ro + rd * dist;
@@ -739,15 +872,14 @@ float3 quicksilver(float2 uv, float2 st) {
 
   float3 band = float3(specSpread(0.10), specSpread(0.45), specSpread(0.80));
 
-  float pump = 0.28 + clamp(u_kick * 0.62 + u_snare * 0.30 + u_level * 0.45, 0.0, 0.95);
+  float drive = clamp(u_kick * 0.62 + u_snare * 0.45, 0.0, 1.0);
+  float near = exp(-dist * 0.066);
 
-  float near = exp(-dist * 0.14);
+  float2 foot = float2(dist, dist * dist / ro.y) * 1.10 / u_resolution.y;
 
-  float pw = power();
-  float amp = (0.036 + u_level * 0.145 + u_swell * 0.075 + pw * 0.075 + u_section * 0.050) * pump * near
-            * (0.50 + u_section * 0.75);
+  float amp = (0.090 + u_swell * 0.085 + u_section * 0.090) * near;
 
-  float3 lat = sea(p, t, band, pump);
+  float3 lat = sea(p, t, band, drive, foot);
   float3 ring = crown(p, 0.010 + u_kick * 0.030) * near;
 
   float2 slope = lat.yz * amp + ring.yz;
@@ -756,15 +888,16 @@ float3 quicksilver(float2 uv, float2 st) {
   float3 view = -rd;
   float3 refl = reflect(rd, n);
 
-  float fres = 0.05 + 0.95 * spow(1.0 - max(dot(view, n), 0.0), 4.5);
+  refl.y = abs(refl.y);
+
+  float fres = 0.62 + 0.38 * spow(1.0 - max(dot(view, n), 0.0), 4.5);
 
   float3 col = room(refl) * fres;
 
   col += world(0.14 + u_centroid * 0.12) * (1.0 - fres)
-       * (0.030 + u_level * 0.110 + spow(clamp(lat.x * 0.5 + 0.5, 0.0, 1.0), 2.0) * 0.160 * near);
+       * (0.010 + u_level * 0.040 + spow(clamp(lat.x * 0.5 + 0.5, 0.0, 1.0), 2.0) * 0.080 * near);
 
-  col *= exp(-dist * 0.055);
-  col += world(0.30 + u_centroid * 0.16) * spow(1.0 - near, 8.0) * (0.010 + u_swell * 0.030);
+  col = mix(room(float3(rd.x, 0.004, rd.z)) * 0.80, col, exp(-dist * 0.030));
 
   return col;
 }
@@ -849,80 +982,6 @@ float3 corona(float2 uv, float2 st) {
 }
 
 
-float2 wickFrame(float2 uv, float t, float width, float tall) {
-  const float base = -0.34;
-  float y = (uv.y - base) / tall;
-
-  float rise = t * 0.75;
-  float bend = (noise(float2(y * 2.1 - rise, u_seed)) - 0.5) * 1.25
-             + (noise(float2(y * 4.7 - rise * 1.8, u_seed + 7.3)) - 0.5) * 0.45;
-  float lean = clamp(y, 0.0, 1.4);
-  return float2(uv.x / width - bend * lean * lean * 0.9, y);
-}
-
-float3 wick(float2 uv, float2 st) {
-  float t = u_flow;
-  const float base = -0.34;
-
-  float weight = specSlow(0.10) * 0.6 + specSlow(0.05) * 0.4;
-  float width = 0.096 + weight * 0.020;
-  float tall = 0.50 + u_swell * 0.08 + u_section * 0.08;
-  float2 q = wickFrame(uv, t, width, tall);
-
-  float y = q.y;
-  float bowl = sqrt(max(1.0 - spow(abs(y - 0.24) / 0.30, 2.0), 0.0));
-  float taper = spow(max(1.0 - (y - 0.24) / 0.76, 0.0), 0.85);
-  float profile = mix(bowl, taper, smoothStep(0.20, 0.28, y)) * 0.60;
-  float across = abs(q.x) / max(profile, 0.015);
-  float envelope = gauss(across * 1.1) * smoothStep(-0.06, 0.02, y) * smoothStep(1.02, 0.62, y);
-
-  float streak = fbm3(float2(q.x * 1.4, y * 2.6 - t * 1.1) + u_seed);
-
-  float reg = clamp(y, 0.0, 1.0);
-  float sustain = specBands(reg);
-  float lit = specBandsFast(reg);
-
-  float3 col = float3(0.0);
-
-  float tone = clamp(0.34 + y * 0.40 + envelope * 0.20 + u_centroid * 0.08 + u_section * 0.06, 0.0, 1.0);
-  col += world(tone) * envelope * (0.60 + streak * 0.50) * (0.50 + u_section * 0.55)
-       * (0.42 + sustain * 1.00 + lit * 0.40 + u_level * 0.30);
-
-  float core = gauss(across * 1.9) * gauss((y - 0.32) / 0.22) * smoothStep(-0.02, 0.10, y);
-  col += world(0.98) * core * (0.36 + u_kick * 1.25 + u_pulse * 0.15 + power() * 0.30);
-
-  float cone = gauss(across * 2.6) * gauss((y - 0.06) / 0.08);
-  col *= 1.0 - cone * 0.70;
-
-  float rim = gauss((across - 1.0) / 0.25) * smoothStep(-0.02, 0.08, y) * smoothStep(1.0, 0.45, y);
-  col += world(0.84) * rim * (0.025 + u_snare * 0.50);
-
-  float2 w = uv - float2(0.0, base - 0.012);
-  float stick = gauss(w.x / 0.0030) * smoothStep(0.040, 0.0, abs(w.y + 0.014));
-  col = mix(col, float3(0.004), stick * 0.85);
-  col += world(0.62) * gauss(length(w - float2(0.0, 0.012)) / 0.006) * (0.30 + u_kick * 0.45);
-
-  float2 centre = uv - float2(0.0, base + tall * 0.34);
-  float d = length(centre * float2(1.0, 0.75));
-  col += world(0.60 + u_centroid * 0.10) * exp(-d * 4.4) * (0.05 + u_level * 0.08 + u_kick * 0.16 + u_section * 0.08);
-  col += world(0.32) * exp(-d * 1.7) * (0.018 + u_swell * 0.030 + u_section * 0.030);
-
-  float above = uv.y - (base + tall * 0.85);
-  float2 cell = float2(uv.x * 30.0, uv.y * 30.0 - t * 2.4);
-  float2 id = floor(cell);
-  float2 f = fract(cell) - 0.5;
-  float2 k = hash22(id);
-  float drift = (noise(float2(id.y * 0.37, u_seed)) - 0.5) * 0.9;
-  float ember = smoothStep(0.10, 0.0, length(f - (k - 0.5) * 0.5 - float2(drift, 0.0)))
-              * step(0.90, k.y);
-  float plume = gauss(uv.x / (0.03 + max(above, 0.0) * 0.45)) * smoothStep(-0.02, 0.06, above)
-              * exp(-max(above, 0.0) * 3.2);
-
-  col += world(0.80) * ember * plume * (0.04 + u_section * 0.22 + u_hat * 1.4 + u_air * 0.3);
-  return col;
-}
-
-
 float borealShore(float bearing, float elevation, float px) {
 
   if (elevation > 0.065) return 0.0;
@@ -970,7 +1029,8 @@ float3 borealSky(float3 d, float t, float px, float3 bands) {
     float2 id = floor(cell);
     float2 k = hash22(id + 17.0 + float(layer) * 51.0);
     float chance = layer == 0 ? 0.935 : 0.90 - milky * 0.12;
-    float star = smoothStep(0.17, 0.0, length(fract(cell) - 0.5 - (k - 0.5) * 0.6)) * step(chance, k.x);
+
+    float star = smoothStep(0.17, 0.0, length(fract(cell) - 0.5 - (fract(k * float2(41.7, 29.3)) - 0.5) * 0.6)) * step(chance, k.x);
     float glint = 0.5 + 0.5 * sin(u_time * (1.3 + k.y * 2.1) + k.y * 40.0);
 
     float bright = (layer == 0 ? 0.20 + k.y * 0.45 : 0.07 + k.y * 0.10) * (1.25 - u_section * 0.55);
@@ -978,51 +1038,68 @@ float3 borealSky(float3 d, float t, float px, float3 bands) {
   }
 
   const float FOOT = 1.35;
+  const float THICK = 0.13;
   float tall = 1.4 + u_swell * 0.6 + u_section * 0.9;
   float3 light = float3(0.0);
   float glow = 0.0;
-  float before0 = 0.0;
-  float before1 = 0.0;
-  float zBefore = 1.0;
-  const int STEPS = 40;
-  for (int i = 0; i <= STEPS; i++) {
-    float z = 1.0 * exp(float(i) * 0.096);
-    float3 p = d * (z / d.z);
-    if (i > 0 && p.y - FOOT * 1.9 > tall * 3.2) break;
+  float rise = d.y / d.z;
+  float2 level2 = d.xz / d.z;
 
-    for (int c = 0; c < 2; c++) {
-      float seed = float(c) * 4.7;
+  const float2 along = float2(0.6478, 0.7618);
+  const float2 across = float2(-0.7618, 0.6478);
+  const int STEPS = 48;
 
-      float2 origin = c == 0 ? float2(-3.2, 0.6) : float2(-5.8, 2.9);
-      float2 along = normalize(float2(0.85, 1.0));
-      float foot = c == 0 ? FOOT : FOOT * 1.9;
-      float2 across = float2(-along.y, along.x);
-      float off = dot(p.xz - origin, across) - borealFold(dot(p.xz - origin, along), t, seed);
-      float before = c == 0 ? before0 : before1;
-      if (c == 0) before0 = off; else before1 = off;
-      if (i == 0) continue;
+  for (int c = 0; c < 2; c++) {
+    float seed = float(c) * 4.7;
 
-      float haze = exp(-z * 0.045) * (c == 0 ? 1.0 : 0.80 * smoothStep(0.25, 0.75, u_section));
-      float h = p.y - foot;
+    float kindle = c == 0 ? 1.0 : 0.80 * smoothStep(0.25, 0.75, u_section);
+    if (kindle < 0.004) break;
 
-      float near = gauss(off / ((z - zBefore) * 0.9));
-      if (near > 0.004) glow += near * (h > 0.0 ? exp(-h / tall) : exp(h * 6.0)) * haze;
+    float2 origin = c == 0 ? float2(-3.2, 0.6) : float2(-5.8, 2.9);
+    float foot = c == 0 ? FOOT : FOOT * 1.9;
 
-      if (before * off > 0.0) continue;
+    float uz = dot(level2, along), u0 = -dot(origin, along);
+    float vz = dot(level2, across), v0 = -dot(origin, across);
 
-      float f = before / (before - off);
-      float zc = mix(zBefore, z, f);
-      float3 pc = d * (zc / d.z);
-      float hc = pc.y - foot;
-      float u = dot(pc.xz - origin, along);
-      float slant = (z - zBefore) / max(abs(off - before), 1e-3);
+    float depth = 0.0;
+    float z = 1.0;
+    float off = vz * z + v0 - borealFold(uz * z + u0, t, seed);
+    for (int i = 0; i < STEPS; i++) {
 
-      float weight = slant / (1.0 + 0.12 * slant * slant);
+      float dz = clamp(abs(off) * 0.45, z * 0.080, z * 0.16);
+      float from = off;
+      float zMid = z + dz * 0.5;
+      z += dz;
+      if (z > 46.0 || rise * z - foot > tall * 3.2) break;
+      off = vz * z + v0 - borealFold(uz * z + u0, t, seed);
+
+      float hm = rise * zMid - foot;
+      float veilHere = exp(-zMid * 0.045) * kindle;
+
+      float near = gauss(off / (zMid * 0.085));
+      if (near > 0.004) glow += near * (hm > 0.0 ? exp(-hm / tall) : exp(hm * 6.0)) * veilHere * dz / (zMid * 0.095);
+
+      float turn = off - from;
+      float mid = (off + from) * 0.5;
+      float weight = abs(turn) > THICK * 0.02
+        ? (tanh(clamp(off / THICK, -8.0, 8.0)) - tanh(clamp(from / THICK, -8.0, 8.0))) / turn
+        : (1.0 - spow(tanh(clamp(abs(mid) / THICK, 0.0, 8.0)), 2.0)) / THICK;
+      weight *= dz * 0.5;
+
+      depth *= exp(-dz * 1.2);
+      weight -= 0.03;
+      if (weight <= 0.0) continue;
+
+      float slope = turn / dz;
+      float zs = zMid - mid * slope / (slope * slope + 0.06);
+      float hc = rise * zs - foot;
+      float u = uz * zs + u0;
       float enter = smoothStep(0.0, 5.0, u);
 
-      float footprint = zc * px;
+      float footprint = zs * px * sqrt(1.0 + 1.0 / (slope * slope + 0.004));
+      float broad = smoothStep(0.9, 0.3, footprint * 5.5);
       float fine = smoothStep(0.9, 0.3, footprint * 16.0);
-      float rays = noise(float2(u * 5.5 - t * 0.9, hc * 0.35 + seed)) * (1.0 - 0.45 * fine)
+      float rays = mix(0.5, noise(float2(u * 5.5 - t * 0.9, hc * 0.35 + seed)), broad) * (1.0 - 0.45 * fine)
                  + noise(float2(u * 16.0 - t * 1.5, hc * 0.7 + seed * 2.0)) * 0.45 * fine;
       float stand = tall * (0.30 + 1.30 * rays * rays);
 
@@ -1037,11 +1114,12 @@ float3 borealSky(float3 d, float t, float px, float3 bands) {
       float fringe = exp(-abs(hc) / 0.08) * (0.34 + u_kick * 1.60 + power() * 0.25);
       float tone = mix(0.44, 0.84, up) + u_centroid * 0.06;
 
+      float inside = depth + weight * 0.5;
+      depth += weight;
       light += (world(tone) * profile * streaks * (0.35 + sustain * 0.90 + u_level * 0.20)
-              + world(0.97) * fringe * streaks)
-             * weight * surge * enter * haze * (1.0 + power() * 0.4);
+              + world(0.97) * fringe * (streaks - 0.18))
+             * weight * spow(1.0 + inside * inside * 0.32, -1.5) * surge * enter * veilHere * (1.0 + power() * 0.4);
     }
-    zBefore = z;
   }
   col += (light * 0.56 + world(0.58) * glow * 0.028) * (0.45 + u_section * 0.60);
 
@@ -1082,10 +1160,24 @@ case 4: return harp(uv, st);
 case 5: return fathom(uv, st);
 case 6: return quicksilver(uv, st);
 case 7: return corona(uv, st);
-case 8: return wick(uv, st);
-case 9: return boreal(uv, st);
+case 8: return boreal(uv, st);
 default: return veil(uv, st);
 }
+}
+
+
+float3 hash33(float3 p) {
+  p = fract(p * float3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+
+float3 filmGrain(float2 p, float frame) {
+  float2 i = floor(p);
+  float2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash33(float3(i, frame)), hash33(float3(i + float2(1.0, 0.0), frame)), f.x),
+             mix(hash33(float3(i + float2(0.0, 1.0), frame)), hash33(float3(i + float2(1.0), frame)), f.x), f.y);
 }
 
 float3 aces(float3 x) {
@@ -1103,14 +1195,20 @@ float4 render(float2 position, int effect) {
   float vignette = 1.0 - dot(v, v) * (0.62 - u_level * 0.12);
   col *= clamp(vignette, 0.0, 1.0);
 
-  col = mix(col, aces(col), 0.88);
+  const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
+  float peak = max(max(col.r, col.g), max(col.b, 1e-4));
+  float3 film = clamp(mix(col, aces(col), 0.88), 0.0, 1.0);
+  float top = max(max(film.r, film.g), film.b);
+  float3 held = col / peak * top;
+  float pale = clamp((dot(film, LUMA) - dot(held, LUMA)) / max(top - dot(held, LUMA), 1e-4), 0.0, 1.0);
+  col = mix(film, mix(held, float3(top), pale), smoothStep(0.70, 2.40, peak));
 
-  float g = hash21(position + fract(u_time) * 419.0) - 0.5;
+  float3 g = filmGrain(rot2(0.6) * position * 700.0 / u_resolution.y, fract(u_time) * 7.31) - 0.5;
   float luma = dot(col, float3(0.2126, 0.7152, 0.0722));
-  col += g * u_grain * mix(0.055, 0.012, smoothStep(0.0, 0.35, luma));
+  col *= 1.0 + mix(float3(g.x), g, 0.30) * u_grain * mix(0.62, 0.07, smoothStep(0.02, 0.65, luma));
 
-  float dither = (hash21(position * 1.37 + 11.0) - 0.5) / 255.0;
-  col += dither;
+  float3 d = hash33(float3(position, fract(u_time) * 3.7)) + hash33(float3(position + 71.0, fract(u_time) * 5.3)) - 1.0;
+  col += d / 255.0;
 
   return float4(max(col, float3(0.0)), u_alpha);
 }

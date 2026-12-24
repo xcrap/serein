@@ -6,16 +6,11 @@
  * body weight and colour — sustained energy at a frequency thickens the part
  * of the body carrying it, transients set that part burning — while the shape
  * itself belongs to the composition, and the seed chooses the composition.
+ *
+ * It is a body in depth, not a stroke: lit from above and to the left, and
+ * swelling and shrinking as it comes nearer and goes away.
  */
 export const coil = `
-/** Distance to segment ab — drawing segments, not points, keeps the body whole. */
-float segment(vec2 p, vec2 a, vec2 b) {
-  vec2 pa = p - a;
-  vec2 ba = b - a;
-  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
-  return length(pa - ba * h);
-}
-
 /**
  * A point on the body, s from 0 at the head to 1 at the tail.
  *
@@ -56,6 +51,14 @@ vec3 scene(vec2 uv, vec2 st) {
   // from the fast spectrum is what makes a creature twitch.
   float lean = specSlow(0.10) * 0.5 + u_swell * 0.5;
 
+  vec2 lightDir = normalize(vec2(-0.55, 0.84));
+  float reach = 3.4 + fract(u_seed * 0.107) * 2.2;
+
+  // Followed along the body rather than read raw at each segment, or
+  // neighbouring segments differ and the joints show.
+  float band = spow(specSlow(0.04), 1.2);
+  float lit = spow(spec(0.04), 1.2);
+
   const int SEGMENTS = 46;
   vec2 previous = bodyAt(0.0, t, lean);
 
@@ -64,8 +67,8 @@ vec3 scene(vec2 uv, vec2 st) {
 
     // Sustained energy gives this stretch of body its weight; the transient
     // at the same frequency sets it burning.
-    float band = spow(specSlow(0.04 + s * 0.84), 1.2);
-    float lit = spow(spec(0.04 + s * 0.84), 1.2);
+    band = mix(spow(specSlow(0.04 + s * 0.84), 1.2), band, 0.65);
+    lit = mix(spow(spec(0.04 + s * 0.84), 1.2), lit, 0.65);
 
     vec2 here = bodyAt(s, t, lean);
 
@@ -74,23 +77,47 @@ vec3 scene(vec2 uv, vec2 st) {
     // as something crawling on it.
     float taper = spow(sin(s * PI), 0.5);
     float knots = 0.86 + 0.14 * sin(s * 7.0 + u_seed * 3.0);
-    float thickness = (0.024 + band * 0.080 + u_kick * 0.026 + u_sub * 0.020) * taper * knots + 0.002;
+    // Nearer stretches are thicker and brighter. Tied to the same phase as the
+    // curve, so the depth belongs to the shape and does not travel along it.
+    float near = 1.0 + 0.42 * sin((s * reach - t * 0.15) * 1.31 + u_seed * 2.9);
+    float thickness = (0.024 + band * 0.080 + u_kick * 0.026 + u_sub * 0.020) * taper * knots * near + 0.002;
 
-    float d = segment(p, previous, here);
-    nearest = min(nearest, d);
+    vec2 pa = p - previous;
+    vec2 ba = here - previous;
+    float len = max(length(ba), 1e-4);
+    vec2 dir = ba / len;
+    float along = dot(pa, dir);
+    vec2 off = pa - dir * along;
+    float beyond = along - clamp(along, 0.0, len);
+    nearest = min(nearest, length(off + dir * beyond));
     previous = here;
 
-    float glow = thickness / (d + thickness * 0.70);
-    float core = spow(glow, 3.6);
-    float halo = spow(glow, 1.8);
+    // The light of the whole segment, integrated along it in closed form.
+    // Taking the glow of the nearest point instead counts every joint twice,
+    // once from each side, and strung a bead at all forty-six of them.
+    // Integrals add up: two halves of a segment give exactly the whole.
+    float a = thickness * 0.36;
+    float c = dot(off, off) + a * a;
+    float u0 = -along;
+    float u1 = len - along;
+    float q0 = 1.0 / sqrt(c + u0 * u0);
+    float q1 = 1.0 / sqrt(c + u1 * u1);
+    float once = u1 * q1 - u0 * q0;
+    float cubed = u1 * q1 * q1 * q1 - u0 * q0 * q0 * q0;
+    float fall = a * a / c;
+    float halo = 0.5 * fall * once;
+    float core = 0.25 * fall * (a * a * cubed + 2.0 * fall * once);
+
+    // Lit from one side, so it is round.
+    float side = 1.0 + 0.75 * dot(off, lightDir) / sqrt(c);
 
     // Head warm, tail cool, with the register of the music shifting the whole
     // gradient along the ramp.
     // The passage decides how much the body burns: a verse leaves it a
     // glowing thread, a chorus sets the whole length alight and warms it.
     vec3 tone = world(0.20 + s * 0.44 + lit * 0.34 + u_centroid * 0.14 + u_section * 0.12);
-    col += tone * core * taper * (0.048 + lit * 0.17 + u_kick * 0.06) * (0.40 + u_section * 0.75);
-    col += tone * halo * taper * (0.024 + lit * 0.075) * (0.35 + u_section * 0.75);
+    col += tone * core * side * near * taper * (0.34 + lit * 0.90 + u_kick * 0.20) * (0.40 + u_section * 0.75);
+    col += tone * halo * taper * (0.10 + lit * 0.28) * (0.35 + u_section * 0.75);
   }
 
   // The wake: water the body has just moved through still holds its light.
@@ -102,7 +129,11 @@ vec3 scene(vec2 uv, vec2 st) {
   vec2 id = floor(grid);
   vec2 f = fract(grid) - 0.5;
   vec2 h = hash22(id);
-  float mote = smoothstep(0.09, 0.0, length(f - (h - 0.5) * 0.7)) * spow(h.x, 3.0);
+  // A second hash for size and brightness: taken from the one that places
+  // them, every bright mote sat in the same corner of its cell, on a grid.
+  vec2 k = hash22(id + 71.0);
+  float size = mix(0.035, 0.10, k.y * k.y);
+  float mote = smoothstep(size, 0.0, length(f - (h - 0.5) * 0.78)) * spow(k.x, 5.0) * 1.5;
   // Mostly there in the full passages; the hats set them glinting.
   col += world(0.72) * mote * exp(-nearest * 2.0) * (0.10 + u_section * 0.45 + u_hat * 1.1);
 

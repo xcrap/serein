@@ -1,7 +1,7 @@
 # Serein
 
 A listening instrument. Give it a browser tab that is playing music and it
-answers in light — ten full-screen presets driven by what the music is
+answers in light — nine full-screen presets driven by what the music is
 actually doing, not by a level meter.
 
 ## Serein in Motion
@@ -46,7 +46,7 @@ Press `H` in the app for the full list.
 | `space` | Spotify play / pause |
 | `n` | next preset |
 | `←` / `→` | previous / next Spotify track |
-| `1`–`9`, `0` | choose a preset |
+| `1`–`9` | choose a preset |
 | `c` / `shift c` | next / previous colour world |
 | `l` / `m` / `o` | tab / room / file |
 | `s` | connect or disconnect Spotify |
@@ -68,7 +68,6 @@ Press `H` in the app for the full list.
 | **Fathom** | sunlight bent through the surface onto the seabed |
 | **Quicksilver** | liquid metal standing up into the shape of the note |
 | **Corona** | an eclipse, its light streaming out on the wind |
-| **Wick** | one flame, the music rising through it as heat |
 | **Boreal** | curtains of light folding away over a still lake |
 
 Thirteen colour worlds sit on top, and they cross-dissolve rather than cut:

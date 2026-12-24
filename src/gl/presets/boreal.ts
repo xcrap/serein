@@ -83,71 +83,92 @@ vec3 borealSky(vec3 d, float t, float px, vec3 bands) {
     vec2 id = floor(cell);
     vec2 k = hash22(id + 17.0 + float(layer) * 51.0);
     float chance = layer == 0 ? 0.935 : 0.90 - milky * 0.12;
-    float star = smoothstep(0.17, 0.0, length(fract(cell) - 0.5 - (k - 0.5) * 0.6)) * step(chance, k.x);
+    // Placed by a hash of the hash. Only cells with a high k.x hold a star, so
+    // k itself would put every star on the same side of its cell: a grid.
+    float star = smoothstep(0.17, 0.0, length(fract(cell) - 0.5 - (fract(k * vec2(41.7, 29.3)) - 0.5) * 0.6)) * step(chance, k.x);
     float glint = 0.5 + 0.5 * sin(u_time * (1.3 + k.y * 2.1) + k.y * 40.0);
     // Clearest in the quiet passages, when the aurora is low.
     float bright = (layer == 0 ? 0.20 + k.y * 0.45 : 0.07 + k.y * 0.10) * (1.25 - u_section * 0.55);
     col += vec3(0.85, 0.88, 1.0) * star * bright * (0.55 + glint * 0.45 + u_hat * 0.9);
   }
 
-  // The curtains. March outward in steps that grow with distance, and light
-  // each place a ray actually passes through a sheet, found between steps:
-  // a sheet stays thin and its rays stay sharp, however obliquely it is
-  // seen. A ray that crosses at a slant spends longer inside, so the folds,
-  // where a sheet turns edge-on, burn as seams.
+  // The curtains. Each sheet has a little thickness, and a ray is given the
+  // light of all of it that it passes through. The first version lit the point
+  // where a ray crossed a sheet of none, and where a fold turned back along
+  // the ray there was nothing to cross: every fold ended in a hard vertical cut.
   const float FOOT = 1.35;
+  const float THICK = 0.13;
   float tall = 1.4 + u_swell * 0.6 + u_section * 0.9;
   vec3 light = vec3(0.0);
   float glow = 0.0;
-  float before0 = 0.0;
-  float before1 = 0.0;
-  float zBefore = 1.0;
-  const int STEPS = 40;
-  for (int i = 0; i <= STEPS; i++) {
-    float z = 1.0 * exp(float(i) * 0.096);
-    vec3 p = d * (z / d.z);
-    if (i > 0 && p.y - FOOT * 1.9 > tall * 3.2) break;
+  float rise = d.y / d.z;
+  vec2 level2 = d.xz / d.z;
+  // The way both curtains run: normalize(vec2(0.85, 1.0)), and across it.
+  const vec2 along = vec2(0.6478, 0.7618);
+  const vec2 across = vec2(-0.7618, 0.6478);
+  const int STEPS = 48;
 
-    for (int c = 0; c < 2; c++) {
-      float seed = float(c) * 4.7;
-      // Both come in overhead from the left and run away to the right; the
-      // second behind the first and higher, the way a display layers.
-      vec2 origin = c == 0 ? vec2(-3.2, 0.6) : vec2(-5.8, 2.9);
-      vec2 along = normalize(vec2(0.85, 1.0));
-      float foot = c == 0 ? FOOT : FOOT * 1.9;
-      vec2 across = vec2(-along.y, along.x);
-      float off = dot(p.xz - origin, across) - borealFold(dot(p.xz - origin, along), t, seed);
-      float before = c == 0 ? before0 : before1;
-      if (c == 0) before0 = off; else before1 = off;
-      if (i == 0) continue;
-      // The second curtain only kindles in the full passages.
-      float haze = exp(-z * 0.045) * (c == 0 ? 1.0 : 0.80 * smoothstep(0.25, 0.75, u_section));
-      float h = p.y - foot;
+  for (int c = 0; c < 2; c++) {
+    float seed = float(c) * 4.7;
+    // The second curtain only kindles in the full passages.
+    float kindle = c == 0 ? 1.0 : 0.80 * smoothstep(0.25, 0.75, u_section);
+    if (kindle < 0.004) break;
+    // Both come in overhead from the left and run away to the right; the
+    // second behind the first and higher, the way a display layers.
+    vec2 origin = c == 0 ? vec2(-3.2, 0.6) : vec2(-5.8, 2.9);
+    float foot = c == 0 ? FOOT : FOOT * 1.9;
+    // Place along the sheet and across it, both straight lines in z.
+    float uz = dot(level2, along), u0 = -dot(origin, along);
+    float vz = dot(level2, across), v0 = -dot(origin, across);
 
-      // A faint halo wherever a sheet runs close, which keeps the seams lit
-      // even where a fold turns within a single step.
-      float near = gauss(off / ((z - zBefore) * 0.9));
-      if (near > 0.004) glow += near * (h > 0.0 ? exp(-h / tall) : exp(h * 6.0)) * haze;
+    // How much of this curtain the ray is already behind.
+    float depth = 0.0;
+    float z = 1.0;
+    float off = vz * z + v0 - borealFold(uz * z + u0, t, seed);
+    for (int i = 0; i < STEPS; i++) {
+      // Long strides in empty sky, short ones near the sheet.
+      float dz = clamp(abs(off) * 0.45, z * 0.080, z * 0.16);
+      float from = off;
+      float zMid = z + dz * 0.5;
+      z += dz;
+      if (z > 46.0 || rise * z - foot > tall * 3.2) break;
+      off = vz * z + v0 - borealFold(uz * z + u0, t, seed);
 
-      if (before * off > 0.0) continue;
-      // The crossing itself.
-      float f = before / (before - off);
-      float zc = mix(zBefore, z, f);
-      vec3 pc = d * (zc / d.z);
-      float hc = pc.y - foot;
-      float u = dot(pc.xz - origin, along);
-      float slant = (z - zBefore) / max(abs(off - before), 1e-3);
-      // Brighter the more obliquely it is crossed, up to a point, then less:
-      // at the very edge of a fold the light fades to nothing instead of
-      // ending in a hard vertical line.
-      float weight = slant / (1.0 + 0.12 * slant * slant);
+      float hm = rise * zMid - foot;
+      float veilHere = exp(-zMid * 0.045) * kindle;
+
+      // A faint halo wherever a sheet runs close.
+      float near = gauss(off / (zMid * 0.085));
+      if (near > 0.004) glow += near * (hm > 0.0 ? exp(-hm / tall) : exp(hm * 6.0)) * veilHere * dz / (zMid * 0.095);
+
+      // What this step holds of the sheet, whose profile across is sech
+      // squared: its integral is tanh, so a step may be longer than the sheet
+      // is thick and still miss none of it.
+      float turn = off - from;
+      float mid = (off + from) * 0.5;
+      float weight = abs(turn) > THICK * 0.02
+        ? (tanh(clamp(off / THICK, -8.0, 8.0)) - tanh(clamp(from / THICK, -8.0, 8.0))) / turn
+        : (1.0 - spow(tanh(clamp(abs(mid) / THICK, 0.0, 8.0)), 2.0)) / THICK;
+      weight *= dz * 0.5;
+
+      depth *= exp(-dz * 1.2);
+      weight -= 0.03;
+      if (weight <= 0.0) continue;
+
+      // Where in the step the ray is closest to the sheet's own centre, which
+      // is where its rays are read, so they stay sharp.
+      float slope = turn / dz;
+      float zs = zMid - mid * slope / (slope * slope + 0.06);
+      float hc = rise * zs - foot;
+      float u = uz * zs + u0;
       float enter = smoothstep(0.0, 5.0, u);
 
-      // Rays race along the sheet; fine ones faster, and only where they
-      // are wider than a pixel.
-      float footprint = zc * px;
+      // Rays race along the sheet; fine ones faster, and each only where it is
+      // wider than a pixel — counting how the sheet is foreshortened.
+      float footprint = zs * px * sqrt(1.0 + 1.0 / (slope * slope + 0.004));
+      float broad = smoothstep(0.9, 0.3, footprint * 5.5);
       float fine = smoothstep(0.9, 0.3, footprint * 16.0);
-      float rays = noise(vec2(u * 5.5 - t * 0.9, hc * 0.35 + seed)) * (1.0 - 0.45 * fine)
+      float rays = mix(0.5, noise(vec2(u * 5.5 - t * 0.9, hc * 0.35 + seed)), broad) * (1.0 - 0.45 * fine)
                  + noise(vec2(u * 16.0 - t * 1.5, hc * 0.7 + seed * 2.0)) * 0.45 * fine;
       float stand = tall * (0.30 + 1.30 * rays * rays);
       // Sharp at the foot, with a little light scattered down beneath it.
@@ -164,11 +185,14 @@ vec3 borealSky(vec3 d, float t, float px, vec3 bands) {
       float fringe = exp(-abs(hc) / 0.08) * (0.34 + u_kick * 1.60 + power() * 0.25);
       float tone = mix(0.44, 0.84, up) + u_centroid * 0.06;
 
+      // Light deep inside a fold is partly behind the rest of it. Without
+      // this a seam piles up until it is a white bar.
+      float inside = depth + weight * 0.5;
+      depth += weight;
       light += (world(tone) * profile * streaks * (0.35 + sustain * 0.90 + u_level * 0.20)
-              + world(0.97) * fringe * streaks)
-             * weight * surge * enter * haze * (1.0 + power() * 0.4);
+              + world(0.97) * fringe * (streaks - 0.18))
+             * weight * spow(1.0 + inside * inside * 0.32, -1.5) * surge * enter * veilHere * (1.0 + power() * 0.4);
     }
-    zBefore = z;
   }
   col += (light * 0.56 + world(0.58) * glow * 0.028) * (0.45 + u_section * 0.60);
   // The aurora's own light, scattered low in the sky, which the far shore

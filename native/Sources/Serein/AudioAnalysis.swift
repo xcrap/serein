@@ -57,23 +57,36 @@ struct AudioFeatures {
     }
 }
 
+/// Automatic gain: where a value sits between its recent floor and ceiling.
+///
+/// The two must not be allowed to converge. The floor climbs slowly toward
+/// whatever is playing, so under a held chord it used to reach the ceiling and
+/// the chord faded from the picture while it was still sounding.
 struct Gain {
+    /// Smallest range ever divided by, so silence is not scaled up into light.
+    var span: Float = 0.03
     var ceiling: Float = 0.001
     var floor: Float = 0
     mutating func push(_ value: Float, dt: Float) -> Float {
         ceiling = follow(ceiling, value, dt, 0.12, 9)
-        floor = follow(floor, value, dt, 16, 0.35)
-        // Keep silence at zero even before the first real peak arrives.
-        let span = max(0.03, ceiling - floor)
-        return clamp((value - floor) / span)
+        // A share of the ceiling rather than a fixed step below it: silence
+        // stays at zero, and a slight waver in a held note stays slight.
+        floor = min(follow(floor, value, dt, 16, 0.35), ceiling * 0.6)
+        return clamp((value - floor) / max(span, ceiling - floor))
     }
 }
 
+/// Tempo and beat from the onsets themselves, resampled to a steady 60 Hz:
+/// the period by autocorrelation, the phase by folding at that period.
 struct Tempo {
-    var history = [Float](repeating: 0, count: 512)
-    var write = 0
-    var carry: Float = 0
-    var elapsed: Float = 0
+    private static let size = 512
+    private var history = [Float](repeating: 0, count: size)
+    private var write = 0
+    private var carry: Float = 0
+    private var strongest: Float = 0
+    private var elapsed: Float = 0
+    /// Phase still to be taken up, in beats, after the last look at the beat.
+    private var slew: Float = 0
     var period: Float = 0.5
     var confidence: Float = 0
     var count: Float = 0
@@ -82,51 +95,94 @@ struct Tempo {
     var rate: Float { 1 / (confidence > 0.25 ? period : period * 2.4) }
 
     mutating func push(_ strength: Float, dt: Float) {
+        // Hops are shorter than the 60 Hz step, so a hit that lasts one hop
+        // has to be held until the step is written or it is never seen.
+        strongest = max(strongest, strength)
         carry += dt
         while carry >= 1 / 60 {
             carry -= 1 / 60
-            history[write] = strength
-            write = (write + 1) % 512
+            history[write] = strongest
+            strongest = 0
+            write = (write + 1) % Self.size
         }
-        elapsed += dt
-        if elapsed >= 0.5 { elapsed = 0; estimate() }
         let advance = dt * rate
         count += advance
-        phase = (phase + advance).truncatingRemainder(dividingBy: 1)
-    }
-
-    /// Pull the phase toward zero when a strong kick lands, so the pulse sits on
-    /// the beat rather than free-running at the right rate and a random phase.
-    /// Scaled by dt: the browser applied 18% per 60 Hz frame, this runs per hop.
-    mutating func align(_ kick: Float, dt: Float) {
-        guard kick >= 0.6 else { return }
-        let drift = phase > 0.5 ? phase - 1 : phase
-        let nudge = drift * (1 - pow(0.82, dt * 60)) * confidence
-        phase -= nudge
-        // The unwrapped counter only ever moves forward.
-        if nudge < 0 { count -= nudge }
-        if phase < 0 { phase += 1 }
+        // Ease onto the beat over a quarter second; a jump would show.
+        let step = slew * (1 - exp(-dt / 0.25))
+        slew -= step
+        phase += advance + step
+        phase -= phase.rounded(.down)
+        elapsed += dt
+        if elapsed >= 0.5 { elapsed = 0; estimate(); locate() }
     }
 
     private mutating func estimate() {
-        let mean = history.reduce(0, +) / 512
-        let values = (0..<512).map { history[(write + $0) % 512] - mean }
-        let energy = values.reduce(0) { $0 + $1 * $1 } / 512
+        let size = Self.size
+        // Oldest first, blurred by a step either way so that hits a few
+        // milliseconds early or late still line up with each other.
+        let raw = (0..<size).map { history[(write + $0) % size] }
+        let mean = raw.reduce(0, +) / Float(size)
+        let values = (0..<size).map {
+            (raw[max(0, $0 - 1)] + 2 * raw[$0] + raw[min(size - 1, $0 + 1)]) / 4 - mean
+        }
+        let energy = values.reduce(0) { $0 + $1 * $1 } / Float(size)
+        guard energy > 0.000001 else { confidence = follow(confidence, 0, 0.5, 1.5, 3); return }
+        // 60 Hz steps: lag 20 is 180 BPM, lag 78 is 46.
+        var match = [Float](repeating: 0, count: 80)
+        for lag in 19...79 {
+            var sum: Float = 0
+            for i in lag..<size { sum += values[i] * values[i - lag] }
+            match[lag] = sum / Float(size - lag)
+        }
+        // Two beats match about as well as one, or better with a snare on
+        // every other, so the tempo people tap decides between them: around
+        // 110, falling off evenly by the octave. A rival has to be clearly
+        // better than the tempo already held, or a fill would flip it.
         var best: Float = 0
         var bestLag = 0
         for lag in 20...78 {
-            var sum: Float = 0
-            for i in lag..<512 { sum += values[i] * values[i - lag] }
-            let score = sum / Float(512 - lag) * (1 - 0.25 * abs(Float(lag) - 40) / 40)
+            let octaves = log2(3600 / Float(lag) / 110)
+            let held: Float = abs(Float(lag) / 60 / period - 1) < 0.06 ? 1.25 : 1
+            let score = match[lag] * exp(-0.5 * octaves * octaves / 0.81) * held
             if score > best { best = score; bestLag = lag }
         }
-        let strength: Float = energy > 0.000001 ? clamp(best / energy) : 0
+        let strength = bestLag > 0 ? clamp(match[bestLag] / energy) : 0
         confidence = follow(confidence, strength, 0.5, 1.5, 3)
-        if bestLag > 0 && strength > 0.12 {
-            let candidate = Float(bestLag) / 60
-            let ratio = candidate / period
-            period = ratio > 1.4 || ratio < 0.7 ? candidate : period * 0.82 + candidate * 0.18
+        guard strength > 0.12 else { return }
+        // Between steps: a whole lag is 4 BPM wide at 120, and the pulse
+        // drifts off the beat by the difference.
+        let before = match[bestLag - 1], here = match[bestLag], after = match[bestLag + 1]
+        let bend = before - 2 * here + after
+        let lag = Float(bestLag) + (bend < 0 ? clamp(0.5 * (before - after) / bend, -0.5, 0.5) : 0)
+        let candidate = lag / 60, ratio = candidate / period
+        period = ratio > 1.4 || ratio < 0.7 ? candidate : period * 0.82 + candidate * 0.18
+    }
+
+    /// Fold the last eight seconds of onsets at the period: they pile up where
+    /// the beat is. Pulling the phase onto each kick as it landed left the pulse
+    /// a tenth of a second late, since a kick's envelope outlasts its attack,
+    /// and let every off-beat kick drag it away.
+    private mutating func locate() {
+        guard confidence > 0.25 else { slew = 0; return }
+        let lag = period * 60
+        var best: Float = 0
+        var bestOffset = 0
+        for offset in 0..<Int(lag.rounded(.up)) {
+            var sum: Float = 0, weight: Float = 0, beats: Float = 0
+            while Float(offset) + beats * lag < Float(Self.size - 2) {
+                let back = Int((Float(offset) + beats * lag).rounded())
+                // Recent beats count for more, so a change of tempo is followed.
+                let share = exp(-beats / 8)
+                sum += history[(write - 1 - back + 2 * Self.size) % Self.size] * share
+                weight += share
+                beats += 1
+            }
+            if sum / weight > best { best = sum / weight; bestOffset = offset }
         }
+        guard best > 0 else { return }
+        // The middle of the step the hits fell in, against now.
+        let drift = (Float(bestOffset) + 0.5 + carry * 60) / lag - phase
+        slew = drift - drift.rounded()
     }
 }
 
@@ -158,6 +214,19 @@ struct Onset {
     }
 }
 
+/// How hard the hits in one band land, against the hardest of the last few
+/// seconds. The tempo listens to this rather than to the onsets: those work in
+/// dB so that a soft kit registers, and there a hat between the beats scores as
+/// high as the snare on them, which doubled the tempo of slow songs.
+struct Accent {
+    var ceiling: Float = 0
+
+    mutating func push(_ rise: Float, dt: Float) -> Float {
+        ceiling = max(rise, ceiling * exp(-dt / 4), 0.0001)
+        return rise / ceiling
+    }
+}
+
 /// All mutation runs on the capture queue. Only complete value snapshots cross
 /// to the renderer; no audio buffer is retained past its callback. That
 /// discipline, and the lock around `published`, is what makes it Sendable.
@@ -172,9 +241,13 @@ final class AudioAnalyzer: @unchecked Sendable {
     private var onsets = [Onset(low: 30, high: 150, decay: 0.32),
                           Onset(low: 1200, high: 6000, decay: 0.22),
                           Onset(low: 7000, high: 16000, decay: 0.12)]
+    private var accentPrevious = [Float](repeating: 0, count: 1024)
+    private var accents = [Accent](repeating: Accent(), count: 3)
     private var pending = [Float]()
     private var hops = 0
-    private var gains = [Gain](repeating: Gain(), count: 7)
+    // The level is linear, where 0.03 would swallow a quiet recording whole;
+    // the bands are in dB, where it is 2 dB.
+    private var gains = [Gain(span: 0.003)] + [Gain](repeating: Gain(), count: 6)
     private var tempo = Tempo()
     private var short: Float = 0
     private var long: Float = 0
@@ -225,23 +298,29 @@ final class AudioAnalyzer: @unchecked Sendable {
         return zip(outReal, outImag).map { sqrt($0 * $0 + $1 * $1) / Float(count) }
     }
 
-    /// Kick, snare and hats, from the rise in log magnitude in each band.
+    /// Kick, snare and hats, from the rise in log magnitude in each band, and
+    /// the tempo from the rise in plain magnitude in the same three.
     private func detect(_ samples: [Float], sampleRate: Float, dt: Float) {
-        let db = Self.magnitudes(samples, window: onsetWindow, fft: onsetFFT)
-            .map { clamp((20 * log10(max($0, 0.000001)) + 80) / 70) }
+        let magnitudes = Self.magnitudes(samples, window: onsetWindow, fft: onsetFFT)
+        let db = magnitudes.map { clamp((20 * log10(max($0, 0.000001)) + 80) / 70) }
         func bin(_ hz: Float) -> Int { min(1023, max(1, Int(hz * 2048 / sampleRate))) }
         var envelopes = [Float](repeating: 0, count: 3)
+        var strength: Float = 0
         for index in onsets.indices {
             let a = bin(onsets[index].low), b = max(a + 1, bin(onsets[index].high))
-            var rise: Float = 0
-            for i in a..<b { rise += max(0, db[i] - onsetPrevious[i]) }
+            var rise: Float = 0, accent: Float = 0
+            for i in a..<b {
+                rise += max(0, db[i] - onsetPrevious[i])
+                accent += max(0, magnitudes[i] - accentPrevious[i])
+            }
             envelopes[index] = onsets[index].push(rise / Float(b - a), dt: dt)
+            strength += accents[index].push(accent / Float(b - a), dt: dt) * [0.55, 0.35, 0.1][index]
         }
         onsetPrevious = db
+        accentPrevious = magnitudes
         features.kick = envelopes[0]; features.snare = envelopes[1]; features.hat = envelopes[2]
         features.flux = envelopes[0] * 0.6 + envelopes[1] * 0.3 + envelopes[2] * 0.1
-        tempo.push(features.flux, dt: dt)
-        tempo.align(envelopes[0], dt: dt)
+        tempo.push(strength, dt: dt)
         features.beat = tempo.phase; features.beatTime = tempo.count; features.beatRate = tempo.rate
         features.bpm = tempo.confidence > 0.25 ? 60 / tempo.period : 0
         features.confidence = tempo.confidence

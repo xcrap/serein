@@ -56,6 +56,11 @@ final class CaptureSink: NSObject, SCStreamOutput, SCStreamDelegate {
 final class AudioController: ObservableObject {
     @Published private(set) var source: AudioSource = .resting
     @Published private(set) var busy = false
+    /// The source being started, while `busy`.
+    @Published private(set) var pending: AudioSource = .resting
+    /// macOS refused the capture. Stays until a source starts, so the interface
+    /// can say so for as long as it is true.
+    @Published private(set) var denied = false
     @Published private(set) var isPlaying = false
     @Published private(set) var title = "A listening instrument"
     @Published private(set) var subtitle = "Play Spotify, then choose System audio."
@@ -64,6 +69,7 @@ final class AudioController: ObservableObject {
     private(set) var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
     private var file: AVAudioFile?
+    private var listener: FileListener?
     private var stream: SCStream?
     private var sink: CaptureSink?
     private let queue = DispatchQueue(label: "pt.serein.audio", qos: .userInitiated)
@@ -82,6 +88,10 @@ final class AudioController: ObservableObject {
     /// output change is announced; without this the file restarted from zero.
     private var anchor: (at: CFTimeInterval, position: Double)?
 
+    /// Nothing has reached the analyser for about three seconds.
+    var isSilent: Bool { analyzer.snapshot().silence > 0.98 }
+    var hasEnded: Bool { fileEnded }
+
     var duration: Double { file.map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0 }
     var position: Double {
         if fileEnded { return duration }
@@ -94,10 +104,10 @@ final class AudioController: ObservableObject {
 
     func start(_ requested: AudioSource, url: URL? = nil) async {
         guard !busy else { return }
-        busy = true
-        defer { busy = false }
+        busy = true; pending = requested
+        defer { busy = false; pending = .resting }
         await release()
-        error = nil
+        error = nil; denied = false
         let currentAnalyzer = AudioAnalyzer()
         analyzer = currentAnalyzer
         do {
@@ -139,12 +149,11 @@ final class AudioController: ObservableObject {
                 let engine = AVAudioEngine(), player = AVAudioPlayerNode()
                 engine.attach(player)
                 engine.connect(player, to: engine.mainMixerNode, format: file.processingFormat)
-                let format = file.processingFormat
-                player.installTap(onBus: 0, bufferSize: 2048, format: format) { [queue] buffer, _ in
-                    let samples = CaptureSink.mono(buffer)
-                    queue.async { currentAnalyzer.consume(samples, sampleRate: format.sampleRate) }
-                }
                 self.engine = engine; self.player = player; self.file = file
+                listener = try FileListener(url: url, analyzer: currentAnalyzer, queue: queue) { [weak engine, weak player] in
+                    guard let engine, let player, engine.isRunning else { return nil }
+                    return player.heard(after: engine.outputNode.presentationLatency)
+                }
                 fileEnded = false
                 schedule()
                 outputObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
@@ -153,6 +162,7 @@ final class AudioController: ObservableObject {
                 }
                 try engine.start()
                 player.play()
+                listener?.run()
                 anchor = (CACurrentMediaTime(), 0)
                 let parts = url.deletingPathExtension().lastPathComponent.components(separatedBy: " - ")
                 title = parts.count > 1 ? parts.dropFirst().joined(separator: " - ") : parts[0]
@@ -161,6 +171,8 @@ final class AudioController: ObservableObject {
             source = requested; isPlaying = true
         } catch {
             await release()
+            let failure = error as NSError
+            if failure.domain == SCStreamErrorDomain, failure.code == SCStreamError.Code.userDeclined.rawValue { denied = true; return }
             self.error = requested == .system
                 ? "System audio could not start. Allow Serein in System Settings → Privacy & Security → Screen & System Audio Recording, then try again.\n\n\(error.localizedDescription)"
                 : error.localizedDescription
@@ -170,6 +182,7 @@ final class AudioController: ObservableObject {
     private func schedule(from frame: AVAudioFramePosition = 0) {
         guard let player, let file, frame < file.length else { return }
         segmentStart = frame
+        listener?.cue(at: frame)
         scheduled += 1
         let token = generation, id = scheduled
         player.scheduleSegment(file, startingFrame: frame, frameCount: AVAudioFrameCount(file.length - frame),
@@ -179,6 +192,7 @@ final class AudioController: ObservableObject {
                 self.anchor = nil
                 self.isPlaying = false
                 self.fileEnded = true
+                self.listener?.rest()
                 self.player?.stop()
             }
         }
@@ -186,7 +200,7 @@ final class AudioController: ObservableObject {
 
     func togglePlayback() {
         guard source == .file, let engine, let player else { return }
-        if isPlaying { pausedPosition = position; player.pause(); isPlaying = false; anchor = nil }
+        if isPlaying { pausedPosition = position; player.pause(); listener?.rest(); isPlaying = false; anchor = nil }
         else {
             // A player started on a stopped engine raises, and the app with it.
             if !engine.isRunning {
@@ -194,7 +208,7 @@ final class AudioController: ObservableObject {
             }
             let from = fileEnded ? 0 : pausedPosition
             if fileEnded { fileEnded = false; schedule() }
-            player.play(); isPlaying = true
+            player.play(); listener?.run(); isPlaying = true
             anchor = (CACurrentMediaTime(), from)
         }
     }
@@ -211,6 +225,7 @@ final class AudioController: ObservableObject {
         if !fileEnded { schedule(from: min(frame, file.length - 1)) }
         do { try engine.start() } catch {
             isPlaying = false
+            listener?.rest()
             self.error = "The audio output changed and playback could not resume.\n\n\(error.localizedDescription)"
             return
         }
@@ -239,6 +254,7 @@ final class AudioController: ObservableObject {
         outputObserver = nil
         let oldStream = stream
         stream = nil; sink = nil
+        listener?.rest(); listener = nil
         player?.stop(); engine?.stop()
         engine = nil; player = nil; file = nil
         fileEnded = false

@@ -10,7 +10,7 @@ import AppKit
 ///
 ///     SEREIN_REVIEW=/tmp/review SEREIN_AUDIO=song.mp3 swift test --filter ReviewHarness
 ///
-/// Optional: SEREIN_EFFECTS=Corona,Wick  SEREIN_AT=20,45.5,80  SEREIN_PALETTE=3
+/// Optional: SEREIN_EFFECTS=Corona,Boreal  SEREIN_AT=20,45.5,80  SEREIN_PALETTE=3
 /// SEREIN_SEED=2.618  SEREIN_SIZE=640x360
 ///
 /// Writes one contact sheet per effect, `<Effect>-beat.png` (a lull beside the
@@ -167,7 +167,7 @@ final class ReviewHarness: XCTestCase {
 
     /// A stretch of one effect as raw frames, for ffmpeg to join with the song.
     ///
-    ///     SEREIN_VIDEO=/tmp/wick.rgba SEREIN_EFFECTS=Wick SEREIN_FROM=90 SEREIN_SECONDS=30 \
+    ///     SEREIN_VIDEO=/tmp/corona.rgba SEREIN_EFFECTS=Corona SEREIN_FROM=90 SEREIN_SECONDS=30 \
     ///       SEREIN_AUDIO=song.mp3 swift test --filter testVideo
     func testVideo() async throws {
         let env = ProcessInfo.processInfo.environment

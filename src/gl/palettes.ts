@@ -30,15 +30,21 @@ export const PALETTES: Palette[] = [
   // A dark foot and three hues, each well away from the others on the wheel.
   // Two neighbouring stops in the same family (a red and an amber, say) read
   // as one colour, and the ramp collapses to a tint.
+  //
+  // The middle two stops decide what a world looks like: most of the picture
+  // sits there. With a yellow or an orange at the third stop in nearly every
+  // one, seven of the twelve averaged out between amber and lime whatever they
+  // were called, and none was blue. Glacier is the exception to three hues: it
+  // is two blues and a rose, because ice is.
   { name: "Ember", stops: ["#0a0304", "#e0341a", "#e8c22a", "#3fa8d8"] },
-  { name: "Glacier", stops: ["#01070f", "#1f6fd0", "#c8e04a", "#e06090"] },
-  { name: "Nocturne", stops: ["#03040e", "#4a4bc0", "#d05fa0", "#e8d070"] },
-  { name: "Iris", stops: ["#0a041a", "#7a2fd0", "#e0508a", "#7fd8c0"] },
+  { name: "Glacier", stops: ["#01070f", "#2c66d8", "#84c6ee", "#e06090"] },
+  { name: "Nocturne", stops: ["#03040e", "#7a2f90", "#5468e0", "#e8d070"] },
+  { name: "Iris", stops: ["#0a041a", "#2f56c8", "#a050e0", "#7fd8c0"] },
   { name: "Cinder", stops: ["#050610", "#2f5fb0", "#e07040", "#d8d060"] },
-  { name: "Peony", stops: ["#12030c", "#d02860", "#f0a040", "#60c0b0"] },
-  { name: "Verdigris", stops: ["#021009", "#1a8a60", "#d0c840", "#b060d0"] },
+  { name: "Peony", stops: ["#12030c", "#c04a18", "#f0689c", "#60c0b0"] },
+  { name: "Verdigris", stops: ["#021009", "#9a5420", "#30bd9c", "#b060d0"] },
   { name: "Absinthe", stops: ["#050c06", "#4a9a3a", "#d8d040", "#e06850"] },
-  { name: "Tide", stops: ["#01080c", "#1a7a90", "#e06a30", "#b0a8e0"] },
+  { name: "Tide", stops: ["#01080c", "#3a3fa8", "#1f9fc0", "#f0905a"] },
   { name: "Copper", stops: ["#0a0604", "#a04018", "#e0a040", "#5fb0e0"] },
   { name: "Bruise", stops: ["#04061a", "#5a20a0", "#d03070", "#f0b040"] },
   { name: "Aurora", stops: ["#05030f", "#5020a0", "#22a86a", "#e8d060"] },
